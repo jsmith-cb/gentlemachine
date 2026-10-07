@@ -12,6 +12,7 @@ import type {
 export function renderPlannerWeeklyOverview(
     state: PlannerState,
     summaries: EmployeeWeekSummary[],
+    focus: { employeeId: string; weekStart: string } | null = null,
 ): string {
     const weekStarts = [
         ...new Set(summaries.map(({ weekStart }) => weekStart)),
@@ -31,7 +32,7 @@ export function renderPlannerWeeklyOverview(
 
             <div class="week-list">
                 ${weekStarts.map(
-                    (weekStart) => renderWeek(state, summaries, weekStart),
+                    (weekStart) => renderWeek(state, summaries, weekStart, focus),
                 ).join("")}
             </div>
         </section>
@@ -42,6 +43,7 @@ function renderWeek(
     state: PlannerState,
     summaries: EmployeeWeekSummary[],
     weekStart: string,
+    focus: { employeeId: string; weekStart: string } | null,
 ): string {
     const weekSummaries = summaries.filter(
         (summary) => summary.weekStart === weekStart,
@@ -74,7 +76,7 @@ function renderWeek(
                     if (!summary) return "";
 
                     return `
-                        <div class="week-employee">
+                        <div class="week-employee${summary.differenceMinutes<0?" week-employee--under":summary.differenceMinutes>0?" week-employee--over":""}${focus?.weekStart===weekStart&&focus.employeeId===employee.id?" week-employee--focused":focus?.weekStart===weekStart?" week-employee--context":""}">
                             <span>${employeeFullName(employee)}</span>
                             <strong>
                                 ${formatMinutes(summary.scheduledMinutes)}
@@ -87,6 +89,7 @@ function renderWeek(
                                         ? "partial"
                                         : formatDifferenceMinutes(summary.differenceMinutes)}
                             </small>
+                            <div class="week-employee-shifts">${state.shifts.filter(s=>s.employeeId===employee.id&&s.date>=summary.weekStart&&s.date<=summary.weekEnd).map(s=>`<div><span>${s.date.slice(5)} · ${s.start}–${s.end}</span>${focus?.weekStart===weekStart&&focus.employeeId===employee.id?`<button type="button" data-adjust-shift="${s.id}" data-adjust-minutes="-30" aria-label="Shorten shift by 30 minutes">−30m</button><button type="button" data-adjust-shift="${s.id}" data-adjust-minutes="30" aria-label="Extend shift by 30 minutes">+30m</button>`:""}</div>`).join("")}</div>
                         </div>
                     `;
                 }).join("")}

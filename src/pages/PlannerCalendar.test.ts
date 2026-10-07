@@ -76,4 +76,57 @@ describe("Planner calendar vacation markers", () => {
         expect(html).toContain('class="planning-assistant-feedback"');
         expect(html).toContain(message);
     });
+
+    it("places shift, day, and week actions on the selected calendar object", () => {
+        const state = createInitialPlannerState([
+            { id: "existing", employeeId: "a", date: "2026-09-07", start: "10:30", end: "12:30" },
+        ]);
+        state.selectedYear = 2026;
+        state.selectedMonth = 9;
+
+        const shiftHtml = renderPlannerCalendar(state, null, [], false, null, [],
+            { type: "shift", id: "existing" });
+        expect(shiftHtml).not.toContain('data-edit-selected-shift="existing"');
+        expect(shiftHtml).toContain('data-copy-shift-choose="existing"');
+        expect(shiftHtml).toContain('data-add-date="2026-09-07"');
+        expect(shiftHtml).not.toContain("+ Shift");
+
+        const dayHtml = renderPlannerCalendar(state, null, [], false, null, [],
+            { type: "day", date: "2026-09-07" });
+        expect(dayHtml).toContain('data-duplicate-day-next="2026-09-07"');
+        expect(dayHtml).toContain('data-duplicate-day-choose="2026-09-07"');
+
+        const weekHtml = renderPlannerCalendar(state, null, [], false, null, [],
+            { type: "week", weekStart: "2026-09-07" });
+        expect(weekHtml).toContain('data-duplicate-week-next="2026-09-07"');
+        expect(weekHtml).toContain('data-duplicate-week-remaining="2026-09-07"');
+    });
+
+    it("shows an employee-week balance once instead of repeating it on shifts", () => {
+        const state = createInitialPlannerState([
+            { id: "one", employeeId: "a", date: "2026-09-07", start: "10:30", end: "12:30" },
+            { id: "two", employeeId: "a", date: "2026-09-08", start: "10:30", end: "12:30" },
+        ]);
+        state.selectedYear = 2026;
+        state.selectedMonth = 9;
+        const html = renderPlannerCalendar(state, null, [], false, null, [{
+            employeeId: "a", weekStart: "2026-09-07", weekEnd: "2026-09-13",
+            scheduledMinutes: 240, targetMinutes: 480, differenceMinutes: -240,
+            daysWorked: 2, partialMonthWeek: false,
+        }]);
+
+        expect(html.match(/data-week-focus="a\|2026-09-07"/g)).toHaveLength(1);
+        expect(html).not.toContain("calendar-shift-balance");
+    });
+
+    it("provides a contextual weekly-workspace entry point", () => {
+        const state = createInitialPlannerState();
+        state.selectedYear = 2026;
+        state.selectedMonth = 10;
+
+        const html = renderPlannerCalendar(state, null, []);
+
+        expect(html).toContain('data-open-week="2026-09-28"');
+        expect(html).toContain("Open week");
+    });
 });

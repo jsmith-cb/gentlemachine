@@ -1,7 +1,4 @@
-import {
-    getEmployeeMonthSummaries,
-    getEmployeeWeekSummaries,
-} from "../services/hoursService";
+import { getEmployeeWeekSummaries } from "../services/hoursService";
 
 import {
     validatePlannerState,
@@ -12,7 +9,6 @@ import {
 } from "../state/plannerState";
 
 import type {
-    EmployeeMonthSummary,
     EmployeeWeekSummary,
     PlannerState,
     ValidationIssue,
@@ -27,17 +23,18 @@ import {
 } from "./PlannerCalendar";
 
 import type {
+    CalendarSelection,
+    DuplicateDestination,
     PlannerEditorMode,
 } from "./PlannerCalendar";
 
-import {
-    renderPlannerMonthlyOverview,
-} from "./PlannerMonthlyOverview";
 
 import {
     renderPlannerWeeklyOverview,
 } from "./PlannerWeeklyOverview";
 import type { CrewApplicationStore } from "../state/CrewApplicationStore";
+import { duplicateDayToDates,duplicateShiftToDate,duplicateWeekToWeek } from "../services/scheduleBuilderService";
+import { minutesToTime,timeToMinutes } from "../services/hoursService";
 
 const MONTH_NAMES = [
     "January",
@@ -55,9 +52,8 @@ const MONTH_NAMES = [
 ] as const;
 
 const PLANNER_TABS = [
-    { id: "calendar", label: "Calendar" },
-    { id: "weekly", label: "Weekly Overview" },
-    { id: "monthly", label: "Monthly Overview" },
+    { id: "calendar", label: "Day / Week" },
+    { id: "weekly", label: "Employee" },
 ] as const;
 
 type PlannerTab = typeof PLANNER_TABS[number]["id"];
@@ -124,13 +120,14 @@ export function renderPlannerPage(
     let assistantFilter = "all";
     let assistantScrollTop = 0;
     let generationFeedback: { period: string; message: string } | null = null;
+    let confirmedShifts = [...state.shifts];
+    let builderDirty = false;
+    let calendarSelection: CalendarSelection = null;
+    let duplicateDestination: DuplicateDestination = null;
+    let focusedEmployeeWeek: { employeeId: string; weekStart: string } | null = null;
+    let selectedWeekStart: string | null = null;
 
     function render(): void {
-        const monthSummaries =
-            getEmployeeMonthSummaries(
-                state,
-            );
-
         const weekSummaries =
             getEmployeeWeekSummaries(
                 state,
@@ -222,11 +219,15 @@ export function renderPlannerPage(
                         editorMode,
                         scheduleIssues,
                         weekSummaries,
-                        monthSummaries,
                         assistantOpen,
                         generationFeedback?.period === selectedPlanningPeriodKey(state)
                             ? generationFeedback.message
                             : null,
+                        calendarSelection,
+                        duplicateDestination,
+                        focusedEmployeeWeek,
+                        builderDirty,
+                        selectedWeekStart,
                     )}
                 </div>
             </section>
@@ -235,7 +236,10 @@ export function renderPlannerPage(
         attachNavigationListeners();
         attachTabListeners();
         attachCalendarListeners();
+        attachWeeklyWorkspaceListeners();
         attachDayPlannerListeners();
+        attachWeeklyCorrectionListeners();
+        attachContextualBuilderListeners(scheduleIssues);
         attachValidationFilterListeners();
         attachPlanningAssistantListeners();
         const savedAssistantScrollTop = assistantScrollTop;
@@ -246,6 +250,67 @@ export function renderPlannerPage(
         if (assistantBody) assistantBody.scrollTop = savedAssistantScrollTop;
         assistantScrollTop = savedAssistantScrollTop;
     }
+
+    function attachWeeklyCorrectionListeners():void{
+        container.querySelectorAll<HTMLButtonElement>("[data-adjust-shift]").forEach(button=>button.addEventListener("click",async()=>{const id=button.dataset.adjustShift;const delta=Number(button.dataset.adjustMinutes);const shift=state.shifts.find(s=>s.id===id);if(!shift)return;const candidate={...shift,end:minutesToTime(timeToMinutes(shift.end)+delta)};const shifts=state.shifts.map(s=>s.id===id?candidate:s);if(validatePlannerState({...state,shifts}).some(i=>i.severity==="error"&&(!i.date||i.date===shift.date)))return;await applicationStore.replaceShifts(shifts);state={...state,shifts};confirmedShifts=[...shifts];render();}));
+    }
+
+    function attachContextualBuilderListeners(scheduleIssues:ValidationIssue[]):void{
+        const stage=(shifts:typeof state.shifts)=>{state={...state,shifts};builderDirty=true;duplicateDestination=null;render();};const ids=()=>crypto.randomUUID();
+        container.querySelectorAll<HTMLButtonElement>("[data-select-shift]").forEach((button)=>button.addEventListener("click",()=>{const id=button.dataset.selectShift;if(id){calendarSelection=calendarSelection?.type==="shift"&&calendarSelection.id===id?null:{type:"shift",id};render();}}));
+        container.querySelectorAll<HTMLButtonElement>("[data-select-day]").forEach((button)=>button.addEventListener("click",()=>{const date=button.dataset.selectDay;if(date){calendarSelection=calendarSelection?.type==="day"&&calendarSelection.date===date?null:{type:"day",date};render();}}));
+        container.querySelectorAll<HTMLButtonElement>("[data-select-week]").forEach((button)=>button.addEventListener("click",()=>{const weekStart=button.dataset.selectWeek;if(weekStart){calendarSelection=calendarSelection?.type==="week"&&calendarSelection.weekStart===weekStart?null:{type:"week",weekStart};render();}}));
+        container.querySelectorAll<HTMLButtonElement>("[data-week-focus]").forEach((button)=>button.addEventListener("click",()=>{const [employeeId,weekStart]=(button.dataset.weekFocus??"").split("|");if(!employeeId||!weekStart)return;focusedEmployeeWeek={employeeId,weekStart};activeTab="weekly";calendarSelection=null;render();}));
+        container.querySelector<HTMLButtonElement>("[data-duplicate-shift]")?.addEventListener("click",(event)=>{const shiftId=(event.currentTarget as HTMLButtonElement).dataset.duplicateShift;const source=state.shifts.find(({id})=>id===shiftId);if(source)stage([...state.shifts,{...source,id:ids()}]);});
+        container.querySelector<HTMLButtonElement>("[data-copy-shift-next]")?.addEventListener("click",(event)=>{const shiftId=(event.currentTarget as HTMLButtonElement).dataset.copyShiftNext;const source=state.shifts.find(({id})=>id===shiftId);if(source)stage(duplicateShiftToDate(state.shifts,source.id,nextOpenDate(source.date),ids));});
+        container.querySelector<HTMLButtonElement>("[data-copy-shift-choose]")?.addEventListener("click",(event)=>{const sourceId=(event.currentTarget as HTMLButtonElement).dataset.copyShiftChoose;if(sourceId){duplicateDestination={type:"shift",sourceId};render();}});
+        container.querySelector<HTMLButtonElement>("[data-duplicate-day-next]")?.addEventListener("click",(event)=>{const source=(event.currentTarget as HTMLButtonElement).dataset.duplicateDayNext;if(source)stage(duplicateDayToDates(state.shifts,source,[nextOpenDate(source)],ids));});
+        container.querySelector<HTMLButtonElement>("[data-duplicate-day-week]")?.addEventListener("click",(event)=>{const source=(event.currentTarget as HTMLButtonElement).dataset.duplicateDayWeek;if(source)stage(duplicateDayToDates(state.shifts,source,openDatesInWeek(source).filter(date=>date!==source),ids));});
+        container.querySelector<HTMLButtonElement>("[data-duplicate-day-month]")?.addEventListener("click",(event)=>{const source=(event.currentTarget as HTMLButtonElement).dataset.duplicateDayMonth;if(source){const weekday=new Date(`${source}T00:00:00`).getDay();stage(duplicateDayToDates(state.shifts,source,openDatesInMonth().filter(date=>date>source&&new Date(`${date}T00:00:00`).getDay()===weekday),ids));}});
+        container.querySelector<HTMLButtonElement>("[data-duplicate-day-choose]")?.addEventListener("click",(event)=>{const sourceDate=(event.currentTarget as HTMLButtonElement).dataset.duplicateDayChoose;if(sourceDate){duplicateDestination={type:"day",sourceDate};render();}});
+        container.querySelector<HTMLButtonElement>("[data-duplicate-week-next]")?.addEventListener("click",(event)=>{const source=(event.currentTarget as HTMLButtonElement).dataset.duplicateWeekNext;if(source)stage(duplicateWeekToWeek(state.shifts,source,addDays(source,7),ids));});
+        container.querySelector<HTMLButtonElement>("[data-duplicate-week-remaining]")?.addEventListener("click",(event)=>{const source=(event.currentTarget as HTMLButtonElement).dataset.duplicateWeekRemaining;if(!source)return;let shifts=state.shifts;for(const target of weekStartsInMonth().filter(week=>week>source))shifts=duplicateWeekToWeek(shifts,source,target,ids);stage(shifts);});
+        container.querySelector<HTMLButtonElement>("[data-duplicate-week-choose]")?.addEventListener("click",(event)=>{const sourceWeekStart=(event.currentTarget as HTMLButtonElement).dataset.duplicateWeekChoose;if(sourceWeekStart){duplicateDestination={type:"week",sourceWeekStart};render();}});
+        container.querySelectorAll<HTMLButtonElement>("[data-close-duplicate]").forEach(button=>button.addEventListener("click",()=>{duplicateDestination=null;render();}));
+        container.querySelector<HTMLFormElement>("[data-duplicate-destination]")?.addEventListener("submit",(event)=>{event.preventDefault();if(!duplicateDestination)return;const data=new FormData(event.currentTarget as HTMLFormElement);if(duplicateDestination.type==="shift")stage(duplicateShiftToDate(state.shifts,duplicateDestination.sourceId,String(data.get("targetDate")),ids));else if(duplicateDestination.type==="day")stage(duplicateDayToDates(state.shifts,duplicateDestination.sourceDate,data.getAll("targetDate").map(String),ids));else stage(duplicateWeekToWeek(state.shifts,duplicateDestination.sourceWeekStart,String(data.get("targetWeek")),ids));});
+        container.querySelector("[data-cancel-builder]")?.addEventListener("click",()=>{state={...state,shifts:[...confirmedShifts]};builderDirty=false;render();});
+        container.querySelector("[data-save-builder]")?.addEventListener("click",async()=>{if(scheduleIssues.some(i=>i.severity==="error"))return;await applicationStore.replaceShifts(state.shifts);confirmedShifts=[...state.shifts];builderDirty=false;render();});
+    }
+
+    function attachWeeklyWorkspaceListeners(): void {
+        container.querySelectorAll<HTMLButtonElement>("[data-open-week]").forEach((button) => {
+            button.addEventListener("click", () => {
+                const weekStart = button.dataset.openWeek;
+                if (!weekStart) return;
+                selectedWeekStart = weekStart;
+                editorMode = null;
+                render();
+            });
+        });
+        const dialog = container.querySelector<HTMLDialogElement>("#weekly-workspace-dialog");
+        if (!dialog || !selectedWeekStart) return;
+        dialog.showModal();
+        dialog.querySelector("[data-close-weekly-workspace]")?.addEventListener("click", () => dialog.close());
+        dialog.addEventListener("close", () => {
+            selectedWeekStart = null;
+            editorMode = null;
+            render();
+        });
+        dialog.querySelectorAll<HTMLButtonElement>("[data-open-week-day]").forEach((button) => {
+            button.addEventListener("click", () => {
+                const date = button.dataset.openWeekDay;
+                if (!date) return;
+                editorMode = { type: "add", date };
+                render();
+            });
+        });
+    }
+
+    function openDatesInMonth():string[]{const prefix=`${state.selectedYear}-${String(state.selectedMonth).padStart(2,"0")}-`;return Array.from({length:new Date(state.selectedYear,state.selectedMonth,0).getDate()},(_,index)=>`${prefix}${String(index+1).padStart(2,"0")}`).filter(date=>state.storeHours.days.some(day=>day.dayOfWeek===new Date(`${date}T00:00:00`).getDay()&&day.isOpen));}
+    function weekStartsInMonth():string[]{return [...new Set(openDatesInMonth().map(date=>{const parsed=new Date(`${date}T00:00:00Z`);const offset=(parsed.getUTCDay()+6)%7;return addDays(date,-offset);}))].sort();}
+    function openDatesInWeek(date:string):string[]{const parsed=new Date(`${date}T00:00:00Z`);const start=addDays(date,-((parsed.getUTCDay()+6)%7));return Array.from({length:7},(_,index)=>addDays(start,index)).filter(candidate=>openDatesInMonth().includes(candidate));}
+    function nextOpenDate(date:string):string{for(let offset=1;offset<=14;offset+=1){const candidate=addDays(date,offset);const weekday=new Date(`${candidate}T00:00:00`).getDay();if(state.storeHours.days.some(day=>day.dayOfWeek===weekday&&day.isOpen))return candidate;}return date;}
+    function addDays(date:string,days:number):string{const [year,month,day]=date.split("-").map(Number);return new Date(Date.UTC(year,month-1,day+days)).toISOString().slice(0,10);}
 
     function attachPlanningAssistantListeners(): void {
         const trigger = container.querySelector<HTMLButtonElement>('[data-action="toggle-planning-assistant"]');
@@ -395,6 +460,7 @@ export function renderPlannerPage(
                     );
 
                 editorMode = null;
+                selectedWeekStart = null;
 
                 render();
             },
@@ -410,6 +476,7 @@ export function renderPlannerPage(
                     );
 
                 editorMode = null;
+                selectedWeekStart = null;
 
                 render();
             },
@@ -431,6 +498,7 @@ export function renderPlannerPage(
                 };
 
                 editorMode = null;
+                selectedWeekStart = null;
 
                 render();
             },
@@ -450,6 +518,7 @@ export function renderPlannerPage(
         ): void => {
             activeTab = tab;
             editorMode = null;
+            selectedWeekStart = null;
             render();
 
             if (focus) {
@@ -493,7 +562,13 @@ export function renderPlannerPage(
         ) {
             button.addEventListener(
                 "click",
-                () => {
+                (event) => {
+                    if ((event.target as HTMLElement).closest("[data-week-focus]")) {
+                        activeTab = "weekly";
+                        editorMode = null;
+                        render();
+                        return;
+                    }
                     const date =
                         button.dataset.addDate;
 
@@ -659,16 +734,16 @@ function renderActiveTab(
     editorMode: PlannerEditorMode | null,
     scheduleIssues: ValidationIssue[],
     weekSummaries: EmployeeWeekSummary[],
-    monthSummaries: EmployeeMonthSummary[],
     assistantOpen: boolean,
     generationFeedback: string | null,
+    calendarSelection: CalendarSelection,
+    duplicateDestination: DuplicateDestination,
+    focusedEmployeeWeek: { employeeId: string; weekStart: string } | null,
+    builderDirty: boolean,
+    selectedWeekStart: string | null,
 ): string {
     if (activeTab === "weekly") {
-        return renderPlannerWeeklyOverview(state, weekSummaries);
-    }
-
-    if (activeTab === "monthly") {
-        return renderPlannerMonthlyOverview(state, monthSummaries);
+        return renderPlannerWeeklyOverview(state, weekSummaries, focusedEmployeeWeek);
     }
 
     return renderPlannerCalendar(
@@ -677,6 +752,14 @@ function renderActiveTab(
         scheduleIssues,
         assistantOpen,
         generationFeedback,
+        weekSummaries,
+        calendarSelection,
+        duplicateDestination,
+        {
+            dirty: builderDirty,
+            hardErrorCount: scheduleIssues.filter(({ severity }) => severity === "error").length,
+        },
+        selectedWeekStart,
     );
 }
 
