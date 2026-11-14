@@ -42,16 +42,15 @@ describe("Planner calendar vacation markers", () => {
         expect(html).not.toContain('id="shift-editor-window"');
     });
 
-    it("offers draft generation for an empty displayed month", () => {
+    it("keeps Planning Assistant focused on guidance for an empty displayed month", () => {
         const state = createInitialPlannerState();
         state.selectedYear = 2026;
         state.selectedMonth = 9;
 
         const html = renderPlannerCalendar(state, null, [], true);
 
-        expect(html).toContain("Create a draft schedule");
-        expect(html).toContain('data-action="generate-draft-schedule"');
-        expect(html).not.toContain("Schedule guidance");
+        expect(html).toContain("Schedule guidance");
+        expect(html).not.toContain('data-action="generate-draft-schedule"');
     });
 
     it("shows Schedule Guidance instead of generation when the month has a shift", () => {
@@ -67,13 +66,18 @@ describe("Planner calendar vacation markers", () => {
         expect(html).not.toContain('data-action="generate-draft-schedule"');
     });
 
-    it("shows scoped no-result feedback in the generation surface", () => {
+    it("offers weekly generation inside the selected empty weekly workspace", () => {
         const state = createInitialPlannerState();
         const message = "No shifts could be created. Review team availability, time off, and target hours.";
 
-        const html = renderPlannerCalendar(state, null, [], true, message);
+        const html = renderPlannerCalendar(
+            state, null, [], true, [], null, null,
+            { dirty: false, hardErrorCount: 0 }, "2026-11-02", null, null,
+            { employeeSearch: "", selectedEmployeeId: null, dropFeedback: null, generationFeedback: message },
+        );
 
-        expect(html).toContain('class="planning-assistant-feedback"');
+        expect(html).toContain("data-generate-week");
+        expect(html).toContain('class="weekly-generation-feedback"');
         expect(html).toContain(message);
     });
 
@@ -84,39 +88,87 @@ describe("Planner calendar vacation markers", () => {
         state.selectedYear = 2026;
         state.selectedMonth = 9;
 
-        const shiftHtml = renderPlannerCalendar(state, null, [], false, null, [],
+        const shiftHtml = renderPlannerCalendar(state, null, [], false, [],
             { type: "shift", id: "existing" });
         expect(shiftHtml).not.toContain('data-edit-selected-shift="existing"');
+        expect(shiftHtml).toContain('data-edit-shift="existing"');
         expect(shiftHtml).toContain('data-copy-shift-choose="existing"');
+        expect(shiftHtml).toContain('data-delete-shift="existing"');
         expect(shiftHtml).toContain('data-add-date="2026-09-07"');
         expect(shiftHtml).not.toContain("+ Shift");
 
-        const dayHtml = renderPlannerCalendar(state, null, [], false, null, [],
+        const dayHtml = renderPlannerCalendar(state, null, [], false, [],
             { type: "day", date: "2026-09-07" });
         expect(dayHtml).toContain('data-duplicate-day-next="2026-09-07"');
         expect(dayHtml).toContain('data-duplicate-day-choose="2026-09-07"');
 
-        const weekHtml = renderPlannerCalendar(state, null, [], false, null, [],
+        const weekHtml = renderPlannerCalendar(state, null, [], false, [],
             { type: "week", weekStart: "2026-09-07" });
         expect(weekHtml).toContain('data-duplicate-week-next="2026-09-07"');
         expect(weekHtml).toContain('data-duplicate-week-remaining="2026-09-07"');
     });
 
-    it("shows an employee-week balance once instead of repeating it on shifts", () => {
+    it("summarizes weekly health without individual employee balances", () => {
         const state = createInitialPlannerState([
             { id: "one", employeeId: "a", date: "2026-09-07", start: "10:30", end: "12:30" },
             { id: "two", employeeId: "a", date: "2026-09-08", start: "10:30", end: "12:30" },
         ]);
         state.selectedYear = 2026;
         state.selectedMonth = 9;
-        const html = renderPlannerCalendar(state, null, [], false, null, [{
+        const html = renderPlannerCalendar(state, null, [], false, [{
             employeeId: "a", weekStart: "2026-09-07", weekEnd: "2026-09-13",
             scheduledMinutes: 240, targetMinutes: 480, differenceMinutes: -240,
             daysWorked: 2, partialMonthWeek: false,
         }]);
 
-        expect(html.match(/data-week-focus="a\|2026-09-07"/g)).toHaveLength(1);
+        expect(html).toContain("1 under");
+        expect(html).not.toContain('data-week-focus="a|2026-09-07"');
         expect(html).not.toContain("calendar-shift-balance");
+    });
+
+    it("does not count inactive employees in the weekly health badge", () => {
+        const state = createInitialPlannerState();
+        state.selectedYear = 2026;
+        state.selectedMonth = 11;
+        state.employees = state.employees.map((employee) => employee.id === "a"
+            ? { ...employee, status: "inactive" as const }
+            : employee);
+
+        const html = renderPlannerCalendar(state, null, [], false, [{
+            employeeId: "a", weekStart: "2026-11-02", weekEnd: "2026-11-07",
+            scheduledMinutes: 0, targetMinutes: 2_100, differenceMinutes: -2_100,
+            daysWorked: 0, partialMonthWeek: false,
+        }]);
+
+        expect(html).not.toContain("1 under");
+        expect(html).toContain("On target");
+    });
+
+    it("shows the same active under-target employees in the badge and weekly guidance", () => {
+        const state = createInitialPlannerState();
+        state.selectedYear = 2026;
+        state.selectedMonth = 11;
+        const summaries = [
+            {
+                employeeId: "a", weekStart: "2026-11-02", weekEnd: "2026-11-07",
+                scheduledMinutes: 1_800, targetMinutes: 2_100, differenceMinutes: -300,
+                daysWorked: 4, partialMonthWeek: false,
+            },
+            {
+                employeeId: "b", weekStart: "2026-11-02", weekEnd: "2026-11-07",
+                scheduledMinutes: 900, targetMinutes: 1_200, differenceMinutes: -300,
+                daysWorked: 3, partialMonthWeek: false,
+            },
+        ];
+
+        const html = renderPlannerCalendar(
+            state, null, [], false, summaries, null, null,
+            { dirty: false, hardErrorCount: 0 }, "2026-11-02",
+        );
+
+        expect(html).toContain("2 under");
+        expect(html).toContain("Employee A is 5:00 under their weekly target");
+        expect(html).toContain("Employee B is 5:00 under their weekly target");
     });
 
     it("provides a contextual weekly-workspace entry point", () => {
@@ -128,5 +180,26 @@ describe("Planner calendar vacation markers", () => {
 
         expect(html).toContain('data-open-week="2026-09-28"');
         expect(html).toContain("Open week");
+    });
+
+    it("keeps the exact weekly date when opening Day Planner across adjacent weeks", () => {
+        const state = createInitialPlannerState([
+            { id: "previous-monday", employeeId: "a", date: "2026-10-26", start: "10:30", end: "12:30" },
+            { id: "current-monday", employeeId: "a", date: "2026-11-02", start: "14:00", end: "18:00" },
+        ]);
+        state.selectedYear = 2026;
+        state.selectedMonth = 11;
+
+        const html = renderPlannerCalendar(
+            state,
+            { type: "edit", shiftId: "current-monday", date: "2026-11-02" },
+            [], false, [], null, null,
+            { dirty: false, hardErrorCount: 0 }, "2026-11-02",
+        );
+
+        expect(html).toContain("Monday, November 2, 2026");
+        expect(html).not.toContain("Monday, October 26, 2026");
+        expect(html).toContain('data-edit-week-shift="current-monday"');
+        expect(html).toContain('data-edit-week-date="2026-11-02"');
     });
 });

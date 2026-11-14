@@ -45,7 +45,7 @@ export interface GenerationResult {
 
 export type GenerationFlexibility = "hour-constrained" | "day-constrained" | "general";
 
-const MINIMUM_GENERATED_FINAL_SHIFT_PAID_MINUTES = 2 * 60;
+export const MINIMUM_GENERATED_FINAL_SHIFT_PAID_MINUTES = 2 * 60;
 const GENERATION_SLOT_MINUTES = 30;
 
 function maxTime(a: string, b: string): string {
@@ -136,6 +136,11 @@ function nextShiftId(year: number, month: number): string {
     return `generated-shift-${year}-${String(month).padStart(2, "0")}-${shiftIdCounter}`;
 }
 
+function nextWeeklyShiftId(weekStart: string): string {
+    shiftIdCounter += 1;
+    return `generated-shift-${weekStart}-${shiftIdCounter}`;
+}
+
 function addDays(date: string, amount: number): string {
     const [year, month, day] = date.split("-").map(Number);
     const value = new Date(Date.UTC(year, month - 1, day + amount));
@@ -160,6 +165,15 @@ function datesInPlanningWeek(
         .sort((left, right) => ((left + 6) % 7) - ((right + 6) % 7))
         .map((day) => addDays(weekStart, (day + 6) % 7))
         .filter((date) => date.startsWith(`${year}-${String(month).padStart(2, "0")}-`));
+}
+
+function datesInCompletePlanningWeek(
+    weekStart: string,
+    openDays: readonly number[],
+): string[] {
+    return [...openDays]
+        .sort((left, right) => ((left + 6) % 7) - ((right + 6) % 7))
+        .map((day) => addDays(weekStart, (day + 6) % 7));
 }
 
 function generatedForEmployeeInWeek(
@@ -776,5 +790,102 @@ export function generateShifts(
         );
     }
 
+    return { shifts: generated };
+}
+
+/** Generate one complete Monday–Sunday scheduling week, including cross-month dates. */
+export function generateShiftsForWeek(
+    employees: Employee[],
+    vacations: VacationPeriod[],
+    storeHours: StoreHours,
+    weekStart: string,
+    existingShifts: readonly Shift[],
+    softRules: SoftRuleSettings = DEFAULT_SOFT_RULE_SETTINGS,
+    sicknesses: readonly SicknessPeriod[] = [],
+): GenerationResult {
+    resetShiftIdCounter();
+    const active = activeEmployees(employees);
+    const blockedPeriods = [...vacations, ...sicknesses];
+    const generated: Shift[] = [];
+    const openDays = getOpenOperatingDays(storeHours);
+    const dates = datesInCompletePlanningWeek(weekStart, openDays);
+    if (dates.length === 0) return { shifts: [] };
+    const weekEnd = addDays(weekStart, 6);
+    const weeklyTargets = new Map(active.map((employee) => [
+        employee.id,
+        getAdjustedWeeklyTargetMinutes(employee, vacations, weekStart, weekEnd),
+    ]));
+    // Weekly generation is governed by the weekly target. Monthly totals remain
+    // guidance and must not silently cap an otherwise valid selected week.
+    const monthlyTargets = new Map(active.map((employee) => [employee.id, Number.POSITIVE_INFINITY]));
+    const protectedDates = new Map<string, Set<string>>();
+    for (const period of new Set(dates.map((date) => date.slice(0, 7)))) {
+        const [year, month] = period.split("-").map(Number);
+        for (const [employeeId, protectedForMonth] of protectedWeekendDates(
+            active, blockedPeriods, storeHours, year, month, softRules,
+        )) {
+            const protectedForEmployee = protectedDates.get(employeeId) ?? new Set<string>();
+            protectedForMonth.forEach((date) => protectedForEmployee.add(date));
+            protectedDates.set(employeeId, protectedForEmployee);
+        }
+    }
+    const contextYear = Number(weekStart.slice(0, 4));
+    const contextMonth = Number(weekStart.slice(5, 7));
+
+    for (const date of dates) {
+        const dayOfWeek = getDayOfWeek(date);
+        while (true) {
+            const allShifts = [...existingShifts, ...generated];
+            const gaps = coverageGaps(
+                active, blockedPeriods, storeHours, allShifts, date, contextYear, contextMonth,
+            );
+            if (gaps.length === 0) break;
+            if (extendShiftForSmallCoverageGap(
+                active, blockedPeriods, storeHours, generated, existingShifts, date, weekStart,
+                weeklyTargets, contextYear, contextMonth, monthlyTargets, gaps,
+            )) continue;
+
+            const candidates = active.flatMap((employee): ShiftCandidate[] => {
+                if (!employee.availability.days.includes(dayOfWeek) ||
+                    overlapsVacation(blockedPeriods, employee.id, date, date) ||
+                    allShifts.some((shift) => shift.employeeId === employee.id && shift.date === date)) {
+                    return [];
+                }
+                const employeeWeek = generatedForEmployeeInWeek(allShifts, employee.id, weekStart);
+                const daysWorked = new Set(employeeWeek.map((shift) => shift.date)).size;
+                if (daysWorked >= employee.maxDaysPerWeek) return [];
+                const weeklyTarget = weeklyTargets.get(employee.id) ?? 0;
+                const scheduled = employeeWeek.reduce(
+                    (total, shift) => total + getPaidShiftMinutes(shift), 0,
+                );
+                const remaining = Math.min(
+                    weeklyTarget - scheduled,
+                    remainingEmployeePaidMinutesForDate(employee, allShifts, date),
+                );
+                const remainingDates = usableDatesRemaining(
+                    employee, blockedPeriods, dates, date, daysWorked,
+                );
+                const candidate = bestShiftForEmployee(
+                    employee, date, storeHours, gaps, remaining, remainingDates,
+                );
+                return candidate ? [{
+                    ...candidate,
+                    softRuleProtected: protectedDates.get(employee.id)?.has(date) ?? false,
+                }] : [];
+            }).sort((left, right) => compareCoverageCandidates(left, right, gaps, storeHours));
+
+            const selected = candidates[0];
+            if (!selected) break;
+            generated.push({
+                ...selected.shift,
+                id: nextWeeklyShiftId(weekStart),
+            });
+        }
+    }
+
+    fulfillWeeklyTargets(
+        active, blockedPeriods, storeHours, generated, existingShifts, dates, weekStart,
+        weeklyTargets, contextYear, contextMonth, monthlyTargets, protectedDates,
+    );
     return { shifts: generated };
 }

@@ -118,4 +118,6 @@ export interface ValidationIssue {
     message: string;
     employeeId?: string;
     date?: string;
+    /** Monday date for conditions that apply to an employee/week rather than one shift date. */
+    weekStart?: string;
 }

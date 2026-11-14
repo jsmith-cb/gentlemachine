@@ -54,9 +54,11 @@ export function exceedsEmployeeDailyPaidMaximum(
 export function shiftsWithCandidate(
     shifts: readonly Shift[], candidate: Shift,
 ): Shift[] {
-    const replaced = shifts.some(({ id }) => id === candidate.id);
+    const matchesCandidate = (shift: Shift): boolean =>
+        shift.id === candidate.id && shift.date === candidate.date;
+    const replaced = shifts.some(matchesCandidate);
     return [
-        ...shifts.map((shift) => shift.id === candidate.id ? candidate : shift),
+        ...shifts.map((shift) => matchesCandidate(shift) ? candidate : shift),
         ...(replaced ? [] : [candidate]),
     ];
 }

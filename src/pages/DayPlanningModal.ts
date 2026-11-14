@@ -1,5 +1,5 @@
 import { employeeFullName } from "../services/employeeIdentity";
-import { applyDayPlanningChanges, availableTeamForDay } from "../services/dayPlanningService";
+import { applyDayPlanningChanges, availableTeamForDay, moveShiftWithinDay } from "../services/dayPlanningService";
 import { isValidTime } from "../services/availabilityService";
 import { timeToMinutes } from "../services/hoursService";
 import { validateShift } from "../services/validationService";
@@ -61,6 +61,14 @@ export function attachDayPlanningModal(
     let activeDraftId: string | null = initialShift?.id ?? null;
     let selectedEmployeeId: string | null = initialShift?.employeeId ?? null;
     let resize: { pointerId: number; edge: "start" | "end" } | null = null;
+    let move: {
+        pointerId: number;
+        shift: Shift;
+        pointerY: number;
+        block: HTMLElement;
+        moved: boolean;
+    } | null = null;
+    let suppressShiftClick = false;
     let saving = false;
     let saveError: string | null = null;
 
@@ -122,7 +130,7 @@ export function attachDayPlanningModal(
             const top = Math.max(0, (timeToMinutes(shift.start) - opening) / SLOT_MINUTES * SLOT_HEIGHT);
             const height = Math.max(SLOT_HEIGHT / 2, (timeToMinutes(shift.end) - timeToMinutes(shift.start)) / SLOT_MINUTES * SLOT_HEIGHT);
             return `<div class="day-planner-shift${isDraft ? " day-planner-shift--draft" : ""}${isPending ? " day-planner-shift--pending" : ""}"
-                ${isDraft ? "data-draft-block" : ""} data-select-shift="${escapeHtml(shift.id)}"
+                ${isDraft ? "data-draft-block" : ""} data-day-select-shift="${escapeHtml(shift.id)}"
                 style="top:${top}px;height:${height}px;left:calc(72px + (100% - 72px) * ${lane} / ${laneCount});width:calc((100% - 72px) / ${laneCount} - 6px)"
                 role="button" tabindex="0" aria-label="Edit shift for ${escapeHtml(employee ? employeeFullName(employee) : shift.employeeId)}${isPending ? ", unsaved" : ""}">
                 ${isDraft ? '<span class="day-planner-resize" data-resize="start" aria-hidden="true"></span>' : ""}
@@ -249,9 +257,10 @@ export function attachDayPlanningModal(
             refresh();
             return;
         }
-        const existing = target.closest<HTMLElement>("[data-select-shift]");
+        const existing = target.closest<HTMLElement>("[data-day-select-shift]");
         if (existing) {
-            const shiftId = existing.dataset.selectShift ?? "";
+            if (suppressShiftClick) { suppressShiftClick = false; return; }
+            const shiftId = existing.dataset.daySelectShift ?? "";
             const shift = drafts.get(shiftId) ?? dayShifts.find(({ id }) => id === shiftId);
             if (shift) { activeDraftId = shift.id; selectedEmployeeId = shift.employeeId; refresh(); }
             return;
@@ -280,7 +289,7 @@ export function attachDayPlanningModal(
     });
     dialog.addEventListener("keydown", (event) => {
         const target = event.target as HTMLElement;
-        if ((event.key === "Enter" || event.key === " ") && target.matches("[data-select-shift]")) {
+        if ((event.key === "Enter" || event.key === " ") && target.matches("[data-day-select-shift]")) {
             event.preventDefault(); target.click();
         }
     });
@@ -331,12 +340,39 @@ export function attachDayPlanningModal(
     });
     dialog.addEventListener("pointerdown", (event) => {
         const handle = (event.target as HTMLElement).closest<HTMLElement>("[data-resize]");
-        if (!handle || !activeDraft()) return;
-        resize = { pointerId: event.pointerId, edge: handle.dataset.resize as "start" | "end" };
-        handle.setPointerCapture(event.pointerId);
+        if (handle && activeDraft()) {
+            resize = { pointerId: event.pointerId, edge: handle.dataset.resize as "start" | "end" };
+            handle.setPointerCapture(event.pointerId);
+            event.preventDefault();
+            return;
+        }
+        const block = (event.target as HTMLElement).closest<HTMLElement>("[data-day-select-shift]");
+        if (!block) return;
+        const shiftId = block.dataset.daySelectShift ?? "";
+        const shift = drafts.get(shiftId) ?? dayShifts.find(({ id }) => id === shiftId);
+        if (!shift) return;
+        activeDraftId = shift.id;
+        selectedEmployeeId = shift.employeeId;
+        move = { pointerId: event.pointerId, shift, pointerY: event.clientY, block, moved: false };
+        block.setPointerCapture(event.pointerId);
         event.preventDefault();
     });
     dialog.addEventListener("pointermove", (event) => {
+        if (move && move.pointerId === event.pointerId) {
+            const slotDelta = Math.round((event.clientY - move.pointerY) / SLOT_HEIGHT);
+            if (slotDelta === 0 && !move.moved) return;
+            move.moved = true;
+            suppressShiftClick = true;
+            const updated = moveShiftWithinDay(
+                move.shift, slotDelta * SLOT_MINUTES, opening, closing,
+            );
+            stageDraft(updated);
+            move.block.classList.add("day-planner-shift--moving");
+            move.block.style.top = `${(timeToMinutes(updated.start) - opening) / SLOT_MINUTES * SLOT_HEIGHT}px`;
+            const label = move.block.querySelector<HTMLElement>(".day-planner-shift-time");
+            if (label) label.textContent = `${updated.start}–${updated.end} · Unsaved`;
+            return;
+        }
         const draft = activeDraft();
         if (!resize || resize.pointerId !== event.pointerId || !draft) return;
         const timeline = dialog.querySelector<HTMLElement>("[data-timeline]");
@@ -356,7 +392,15 @@ export function attachDayPlanningModal(
         if (label) label.textContent = `${updated.start}–${updated.end} · Unsaved`;
     });
     const finishResize = (event: PointerEvent): void => {
-        if (resize?.pointerId === event.pointerId) { resize = null; refresh(); }
+        if (resize?.pointerId === event.pointerId) { resize = null; refresh(); return; }
+        if (move?.pointerId === event.pointerId) {
+            const moved = move.moved;
+            move = null;
+            if (moved) {
+                refresh();
+                window.setTimeout(() => { suppressShiftClick = false; }, 0);
+            }
+        }
     };
     dialog.addEventListener("pointerup", finishResize);
     dialog.addEventListener("pointercancel", finishResize);

@@ -406,6 +406,7 @@ function validateMaximumDaysPerWeek(
                         `Maximum is ${employee.maxDaysPerWeek}.`,
                     employeeId:
                         employee.id,
+                    weekStart,
                 });
             }
         }
@@ -484,6 +485,7 @@ function validateWeeklyTargets(
                 `their weekly target for ${summary.weekStart}–${summary.weekEnd}.`,
             employeeId:
                 employee.id,
+            weekStart: summary.weekStart,
         });
     }
 }

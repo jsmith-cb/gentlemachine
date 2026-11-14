@@ -11,8 +11,9 @@ import {
     getOpenOperatingDays,
     getOperatingHoursForDate,
 } from "../services/storeHoursService";
-import {formatDifferenceMinutes,formatMinutes,getWeekStartDate} from "../services/hoursService";
+import { getWeekStartDate } from "../services/hoursService";
 import { renderWeeklyWorkspace } from "./WeeklyWorkspace";
+import { renderEmployeeWeekDrawer } from "./EmployeeWeekDrawer";
 
 const DAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 
@@ -29,6 +30,7 @@ export type PlannerEditorMode =
     | {
         type: "edit";
         shiftId: string;
+        date: string;
     };
 
 export type CalendarSelection =
@@ -48,12 +50,20 @@ export function renderPlannerCalendar(
     editorMode: PlannerEditorMode | null,
     scheduleIssues: ValidationIssue[],
     assistantOpen = false,
-    generationFeedback: string | null = null,
     weekSummaries: EmployeeWeekSummary[] = [],
     selection: CalendarSelection = null,
     duplicateDestination: DuplicateDestination = null,
     workingChanges: { dirty: boolean; hardErrorCount: number } = { dirty: false, hardErrorCount: 0 },
     selectedWeekStart: string | null = null,
+    employeeDrawer: { open: boolean; weekStart: string; search: string } | null = null,
+    pendingDelete: { shiftId: string; error: string | null } | null = null,
+    weeklyInteraction: {
+        employeeSearch: string;
+        selectedEmployeeId: string | null;
+        dropFeedback: { date: string; message: string; severity: "error" | "success" } | null;
+        generationFeedback: string | null;
+    } | null = null,
+    pendingWeekDelete: { weekStart: string; error: string | null } | null = null,
 ): string {
     const openDays = getOpenOperatingDays(state.storeHours);
     const openRanges = state.storeHours.days.filter((day) => day.isOpen)
@@ -61,12 +71,14 @@ export function renderPlannerCalendar(
     const hoursSummary = new Set(openRanges).size === 1
         ? openRanges[0]
         : "Varies by day";
-    const planningPeriodIsEmpty = !state.shifts.some(
-        ({ date }) => date.startsWith(
-            `${state.selectedYear}-${String(state.selectedMonth).padStart(2, "0")}-`,
-        ),
-    );
-
+    const selectedWeekEnd = selectedWeekStart ? addDays(selectedWeekStart, 6) : null;
+    const selectedWeekHardErrors = selectedWeekStart && selectedWeekEnd
+        ? scheduleIssues.filter((issue) => issue.severity === "error" && (
+            (issue.date !== undefined && issue.date >= selectedWeekStart && issue.date <= selectedWeekEnd) ||
+            issue.weekStart === selectedWeekStart ||
+            issue.message.includes(`${selectedWeekStart}–${selectedWeekEnd}`)
+        )).length
+        : 0;
     return `
         <div class="planner-meta">
             <div class="planner-schedule-facts">
@@ -75,14 +87,16 @@ export function renderPlannerCalendar(
                     <strong>${hoursSummary}</strong>
                 </p>
             </div>
-            <button class="planning-assistant-trigger" type="button"
-                data-action="toggle-planning-assistant" aria-controls="planning-assistant-window"
-                aria-expanded="${assistantOpen}">
-                <strong>Planning assistant</strong>
-                <span>${planningPeriodIsEmpty
-                    ? "Generate a draft schedule"
-                    : `${scheduleIssues.filter(({ severity }) => severity === "error").length} errors · ${scheduleIssues.filter(({ severity }) => severity === "warning").length} warnings`}</span>
-            </button>
+            <div class="planner-context-tools">
+                <button class="employees-drawer-trigger" type="button" data-toggle-employees
+                    aria-expanded="${employeeDrawer?.open ?? false}">Shift totals</button>
+                <button class="planning-assistant-trigger" type="button"
+                    data-action="toggle-planning-assistant" aria-controls="planning-assistant-window"
+                    aria-expanded="${assistantOpen}">
+                    <strong>Planning assistant</strong>
+                    <span>${scheduleIssues.filter(({ severity }) => severity === "error").length} errors · ${scheduleIssues.filter(({ severity }) => severity === "warning").length} warnings</span>
+                </button>
+            </div>
         </div>
 
         <div class="calendar-scroll">
@@ -99,20 +113,32 @@ export function renderPlannerCalendar(
                 </div>
 
                 <div class="calendar-grid">
-                    ${renderCalendarDays(state, editorMode, scheduleIssues, weekSummaries, selection)}
+                    ${renderCalendarDays(state, editorMode, scheduleIssues, weekSummaries, selection, !workingChanges.dirty)}
                 </div>
             </div>
         </div>
 
-        ${editorMode ? renderDayPlanningModal(state, getEditorDate(state, editorMode) ?? "") : ""}
-        ${selectedWeekStart ? renderWeeklyWorkspace(state, selectedWeekStart) : ""}
+        ${editorMode ? renderDayPlanningModal(state, getEditorDate(editorMode) ?? "") : ""}
+        ${selectedWeekStart ? renderWeeklyWorkspace(
+            state, selectedWeekStart, weekSummaries, weeklyInteraction?.employeeSearch ?? "",
+            weeklyInteraction?.selectedEmployeeId ?? null, scheduleIssues,
+            weeklyInteraction?.dropFeedback ?? null,
+            !workingChanges.dirty,
+            {
+                canGenerate: !workingChanges.dirty && !state.shifts.some(({ date }) =>
+                    date >= selectedWeekStart && date <= addDays(selectedWeekStart, 6)),
+                dirty: workingChanges.dirty,
+                hardErrorCount: selectedWeekHardErrors,
+                feedback: weeklyInteraction?.generationFeedback ?? null,
+            },
+        ) : ""}
+        ${!selectedWeekStart && employeeDrawer ? renderEmployeeWeekDrawer(
+            state, weekSummaries, employeeDrawer.weekStart, employeeDrawer.open, employeeDrawer.search, "page",
+        ) : ""}
         ${duplicateDestination ? renderDuplicateDestination(state, duplicateDestination) : ""}
-        ${renderPlanningAssistant(
-            scheduleIssues,
-            assistantOpen,
-            planningPeriodIsEmpty,
-            generationFeedback,
-        )}
+        ${pendingDelete ? renderDeleteShiftConfirmation(state, pendingDelete.shiftId, pendingDelete.error) : ""}
+        ${pendingWeekDelete ? renderDeleteWeekConfirmation(state, pendingWeekDelete.weekStart, pendingWeekDelete.error) : ""}
+        ${renderPlanningAssistant(scheduleIssues, assistantOpen)}
     `;
 }
 
@@ -134,8 +160,6 @@ function renderCalendarWorkingState(hardErrorCount: number): string {
 function renderPlanningAssistant(
     issues: ValidationIssue[],
     isOpen: boolean,
-    planningPeriodIsEmpty: boolean,
-    generationFeedback: string | null,
 ): string {
     const errors = issues.filter(({ severity }) => severity === "error");
     const warnings = issues.filter(({ severity }) => severity === "warning");
@@ -151,30 +175,12 @@ function renderPlanningAssistant(
             <div class="planning-assistant-header" data-assistant-drag-handle>
                 <div>
                     <p class="section-label">Planning assistant</p>
-                    <h2 id="planning-assistant-title" tabindex="-1">${planningPeriodIsEmpty
-                        ? "Create a draft schedule"
-                        : "Schedule guidance"}</h2>
+                    <h2 id="planning-assistant-title" tabindex="-1">Schedule guidance</h2>
                 </div>
                 <button type="button" data-action="close-planning-assistant"
                     aria-label="Close Planning assistant">×</button>
             </div>
             <div class="planning-assistant-body">
-                ${planningPeriodIsEmpty
-                    ? `
-                        <div class="planning-assistant-generation">
-                            <p>
-                                Crew can create a draft for this month from the team's
-                                availability, time off, and target hours.
-                            </p>
-                            ${generationFeedback
-                                ? `<p class="planning-assistant-feedback" role="status">${escapeHtml(generationFeedback)}</p>`
-                                : ""}
-                            <button class="primary-button" type="button" data-action="generate-draft-schedule">
-                                Generate draft schedule
-                            </button>
-                        </div>
-                    `
-                    : `
                 <div class="status-counts">
                     <span class="status-count status-count--error">${errors.length} errors</span>
                     <span class="status-count status-count--warning">${warnings.length} warnings</span>
@@ -213,7 +219,6 @@ function renderPlanningAssistant(
                             Break coverage is not yet included.
                         </p>
                     </div>
-                `}
                 `}
             </div>
         </aside>
@@ -266,6 +271,7 @@ function renderCalendarDays(
     scheduleIssues:ValidationIssue[],
     weekSummaries:EmployeeWeekSummary[],
     selection: CalendarSelection,
+    canDeleteShift: boolean,
 ): string {
     const openDays = getOpenOperatingDays(state.storeHours);
     const daysInMonth = new Date(
@@ -293,23 +299,26 @@ function renderCalendarDays(
     )))].sort();
 
     return weekStarts.map((weekStart) => {
-        const summaries = weekSummaries.filter((summary) => summary.weekStart === weekStart);
+        const activeEmployeeIds = new Set(state.employees
+            .filter(({ status }) => status === "active")
+            .map(({ id }) => id));
+        const summaries = weekSummaries.filter((summary) =>
+            summary.weekStart === weekStart && activeEmployeeIds.has(summary.employeeId));
         return `
-            ${renderCalendarWeekHeader(state, weekStart, summaries, selection)}
+            ${renderCalendarWeekHeader(weekStart, summaries, selection)}
             ${openDays.map((weekday) => {
                 const date = dateForWeekday(weekStart, weekday);
                 if (!date.startsWith(monthPrefix) || !getOperatingHoursForDate(state.storeHours, date)) {
                     return `<div class="calendar-day calendar-day--placeholder" aria-hidden="true"></div>`;
                 }
                 return renderCalendarDay(state, Number(date.slice(-2)), editorMode,
-                    scheduleIssues, selection);
+                    scheduleIssues, selection, canDeleteShift);
             }).join("")}
         `;
     }).join("");
 }
 
 function renderCalendarWeekHeader(
-    state: PlannerState,
     weekStart: string,
     summaries: EmployeeWeekSummary[],
     selection: CalendarSelection,
@@ -321,22 +330,18 @@ function renderCalendarWeekHeader(
         <div class="calendar-week-context${selected ? " calendar-week-context--selected" : ""}">
             <div class="calendar-week-primary">
                 <button type="button" class="calendar-week-select" data-open-week="${weekStart}">
-                    <span class="calendar-week-kicker">Week</span>
-                    <strong>${formatShortDate(weekStart)} – ${formatShortDate(weekEnd)}</strong>
+                    <span class="calendar-week-title">
+                        <span class="calendar-week-kicker">Week</span>
+                        <strong>${formatShortDate(weekStart)} – ${formatShortDate(weekEnd)}</strong>
+                    </span>
+                    <span class="calendar-week-open">Open week <span aria-hidden="true">→</span></span>
                 </button>
-                <button type="button" class="calendar-week-open" data-open-week="${weekStart}">Open week</button>
             </div>
-            <div class="calendar-week-balances" aria-label="Employee weekly hours">
-                ${balances.length === 0 ? `<span class="week-balance-clear">All employees on target</span>` : balances.map((summary) => {
-                    const employee = state.employees.find(({ id }) => id === summary.employeeId);
-                    const direction = summary.differenceMinutes < 0 ? "under" : "over";
-                    return `<button type="button" class="week-balance week-balance--${direction}"
-                        data-week-focus="${summary.employeeId}|${summary.weekStart}">
-                        <span>${escapeHtml(employee ? employeeFullName(employee) : summary.employeeId)}</span>
-                        <strong>${formatMinutes(summary.scheduledMinutes)} / ${formatMinutes(summary.targetMinutes)}</strong>
-                        <small>${formatDifferenceMinutes(summary.differenceMinutes)}</small>
-                    </button>`;
-                }).join("")}
+            <div class="calendar-week-health" aria-label="Weekly employee hours health">
+                ${balances.length === 0 ? `<span class="week-health week-health--clear">On target</span>` : `
+                    ${balances.filter(({ differenceMinutes }) => differenceMinutes < 0).length ? `<span class="week-health week-health--under">${balances.filter(({ differenceMinutes }) => differenceMinutes < 0).length} under</span>` : ""}
+                    ${balances.filter(({ differenceMinutes }) => differenceMinutes > 0).length ? `<span class="week-health week-health--over">${balances.filter(({ differenceMinutes }) => differenceMinutes > 0).length} over</span>` : ""}
+                `}
             </div>
             <button type="button" class="calendar-object-menu" data-select-week="${weekStart}" aria-label="Week actions">•••</button>
             ${selected ? `<div class="calendar-context-popover calendar-context-popover--week">
@@ -359,6 +364,7 @@ function renderCalendarDay(
     editorMode: PlannerEditorMode | null,
     scheduleIssues:ValidationIssue[],
     selection: CalendarSelection,
+    canDeleteShift: boolean,
 ): string {
     const dateKey = createDateKey(
         state.selectedYear,
@@ -372,7 +378,7 @@ function renderCalendarDay(
         .map((employeeId) => state.employees.find((employee) => employee.id === employeeId))
         .filter((employee) => employee !== undefined)
         .sort((a, b) => employeeFullName(a).localeCompare(employeeFullName(b)));
-    const selectedClass = getEditorDate(state, editorMode) === dateKey
+    const selectedClass = getEditorDate(editorMode) === dateKey
         ? " calendar-day--selected"
         : "";
 
@@ -405,7 +411,7 @@ function renderCalendarDay(
                 `).join("")}
                 ${shifts.length === 0 && vacationEmployees.length === 0
                     ? `<span class="no-shifts">No shifts</span>`
-                    : shifts.map((shift) => renderShift(state, shift, editorMode, scheduleIssues, selection)).join("")}
+                    : shifts.map((shift) => renderShift(state, shift, editorMode, scheduleIssues, selection, canDeleteShift)).join("")}
             </div>
         </article>
     `;
@@ -417,6 +423,7 @@ function renderShift(
     editorMode: PlannerEditorMode | null,
     scheduleIssues:ValidationIssue[],
     selection: CalendarSelection,
+    canDeleteShift: boolean,
 ): string {
     const employee = state.employees.find(({ id }) => id === shift.employeeId);
     const selectedClass = editorMode?.type === "edit"
@@ -442,9 +449,12 @@ function renderShift(
         </button>
         ${contextSelected ? `<div class="calendar-context-popover calendar-context-popover--shift">
             <span class="calendar-popover-label">${escapeHtml(employee ? employeeFullName(employee) : shift.employeeId)}</span>
+            <button type="button" data-edit-shift="${shift.id}" data-edit-date="${shift.date}">Edit shift</button>
             <button type="button" data-copy-shift-next="${shift.id}">Copy next day</button>
             <button type="button" data-duplicate-shift="${shift.id}">Duplicate</button>
             <button type="button" data-copy-shift-choose="${shift.id}">Copy to…</button>
+            <button type="button" class="calendar-popover-danger" data-delete-shift="${shift.id}"
+                ${canDeleteShift ? "" : 'disabled title="Save or discard the current schedule changes first."'}>Delete shift</button>
         </div>` : ""}
     </div>
     `;
@@ -473,6 +483,46 @@ function renderDuplicateDestination(state: PlannerState, destination: Exclude<Du
     </dialog>`;
 }
 
+function renderDeleteShiftConfirmation(state: PlannerState, shiftId: string, error: string | null): string {
+    const shift = state.shifts.find(({ id }) => id === shiftId);
+    if (!shift) return "";
+    const employee = state.employees.find(({ id }) => id === shift.employeeId);
+    return `<dialog class="crew-dialog delete-shift-dialog" id="delete-shift-dialog"
+        aria-labelledby="delete-shift-title">
+        <div class="crew-dialog-header"><div><p class="section-label">Schedule</p>
+            <h2 id="delete-shift-title">Delete shift?</h2></div>
+            <button type="button" data-cancel-delete-shift aria-label="Close">×</button></div>
+        <div class="delete-shift-copy">
+            <strong>${escapeHtml(employee ? employeeFullName(employee) : shift.employeeId)}</strong>
+            <span>${formatShortDate(shift.date)} · ${escapeHtml(shift.start)}–${escapeHtml(shift.end)}</span>
+            <p>This removes the shift from the canonical schedule. This action cannot be undone.</p>
+            ${error ? `<p class="delete-shift-error" role="alert">${escapeHtml(error)}</p>` : ""}
+        </div>
+        <div class="crew-dialog-actions"><button type="button" class="secondary-button" data-cancel-delete-shift>Cancel</button>
+            <button type="button" class="danger-button" data-confirm-delete-shift="${escapeHtml(shift.id)}">Delete shift</button></div>
+    </dialog>`;
+}
+
+function renderDeleteWeekConfirmation(state: PlannerState, weekStart: string, error: string | null): string {
+    const weekEnd = addDays(weekStart, 6);
+    const count = state.shifts.filter(({ date }) => date >= weekStart && date <= weekEnd).length;
+    if (count === 0) return "";
+    return `<dialog class="crew-dialog delete-shift-dialog" id="delete-week-dialog"
+        aria-labelledby="delete-week-title">
+        <div class="crew-dialog-header"><div><p class="section-label">Schedule</p>
+            <h2 id="delete-week-title">Delete this week?</h2></div>
+            <button type="button" data-cancel-delete-week aria-label="Close">×</button></div>
+        <div class="delete-shift-copy">
+            <strong>${formatShortDate(weekStart)} – ${formatShortDate(weekEnd)}</strong>
+            <span>${count} shift${count === 1 ? "" : "s"} will be removed</span>
+            <p>This removes every shift in this scheduling week from the canonical schedule. This action cannot be undone.</p>
+            ${error ? `<p class="delete-shift-error" role="alert">${escapeHtml(error)}</p>` : ""}
+        </div>
+        <div class="crew-dialog-actions"><button type="button" class="secondary-button" data-cancel-delete-week>Cancel</button>
+            <button type="button" class="danger-button" data-confirm-delete-week="${weekStart}">Delete week</button></div>
+    </dialog>`;
+}
+
 function dateForWeekday(weekStart: string, weekday: number): string {
     return addDays(weekStart, weekday === 0 ? 6 : weekday - 1);
 }
@@ -483,12 +533,11 @@ function addDays(date: string, days: number): string {
 }
 
 function getEditorDate(
-    state: PlannerState,
     editorMode: PlannerEditorMode | null,
 ): string | null {
     if (!editorMode) return null;
     if (editorMode.type === "add") return editorMode.date;
-    return state.shifts.find(({ id }) => id === editorMode.shiftId)?.date ?? null;
+    return editorMode.date;
 }
 
 function createDateKey(

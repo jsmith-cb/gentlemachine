@@ -1,5 +1,5 @@
 import { legalAvailabilityHours } from "./availabilityService";
-import { getDayOfWeek, timeToMinutes } from "./hoursService";
+import { getDayOfWeek, minutesToTime, timeToMinutes } from "./hoursService";
 import { overlapsVacation } from "./vacationService";
 import { overlapsSickness } from "./sicknessService";
 import { getOperatingHoursForDate } from "./storeHoursService";
@@ -10,6 +10,18 @@ export interface DayPlanningAvailability {
     start: string;
     end: string;
     fullDay: boolean;
+}
+
+export function moveShiftWithinDay(
+    shift: Shift,
+    deltaMinutes: number,
+    openingMinutes: number,
+    closingMinutes: number,
+): Shift {
+    const start = timeToMinutes(shift.start);
+    const end = timeToMinutes(shift.end);
+    const boundedDelta = Math.max(openingMinutes - start, Math.min(closingMinutes - end, deltaMinutes));
+    return { ...shift, start: minutesToTime(start + boundedDelta), end: minutesToTime(end + boundedDelta) };
 }
 
 /** A read model for the Planner UI; Team availability remains authoritative. */
@@ -35,10 +47,11 @@ export function availableTeamForDay(state: PlannerState, date: string): DayPlann
 
 /** Assemble the one canonical shift list that is persisted after Save all. */
 export function applyDayPlanningChanges(shifts: Shift[], upserts: Shift[], deletions: string[]): Shift[] {
-    const changes = new Map(upserts.map((shift) => [shift.id, shift]));
+    const identity = (shift: Pick<Shift, "id" | "date">): string => `${shift.id}\u0000${shift.date}`;
+    const changes = new Map(upserts.map((shift) => [identity(shift), shift]));
     const removed = new Set(deletions);
     return [
-        ...shifts.filter(({ id }) => !removed.has(id)).map((shift) => changes.get(shift.id) ?? shift),
-        ...upserts.filter(({ id }) => !shifts.some((shift) => shift.id === id) && !removed.has(id)),
+        ...shifts.filter(({ id }) => !removed.has(id)).map((shift) => changes.get(identity(shift)) ?? shift),
+        ...upserts.filter((upsert) => !shifts.some((shift) => identity(shift) === identity(upsert)) && !removed.has(upsert.id)),
     ];
 }

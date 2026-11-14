@@ -28,13 +28,13 @@ describe("vacation-adjusted targets", () => {
         const week = getEmployeeWeekSummaries(state).find((summary) =>
             summary.employeeId === employee.id && summary.weekStart === "2026-09-07");
         expect(week?.targetMinutes).toBe(21 * 60);
-        expect(week?.scheduledMinutes).toBe(4 * 60 + 45);
-        expect(week?.differenceMinutes).toBe(-(16 * 60 + 15));
+        expect(week?.scheduledMinutes).toBe(5 * 60);
+        expect(week?.differenceMinutes).toBe(-(16 * 60));
         expect(getAdjustedMonthlyTargetMinutes(employee, state.vacations, 2026, 9)).toBe(
             getMonthlyTargetMinutes(employee.weeklyTargetMinutes, 2026, 9) - 14 * 60,
         );
         expect(getEmployeeMonthSummaries(state).find((summary) =>
-            summary.employeeId === employee.id)?.scheduledMinutes).toBe(4 * 60 + 45);
+            summary.employeeId === employee.id)?.scheduledMinutes).toBe(5 * 60);
     });
 
     it("ignores unavailable days, other employees, and duplicate overlapping periods", () => {

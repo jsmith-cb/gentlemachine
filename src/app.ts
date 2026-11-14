@@ -36,6 +36,28 @@ export interface AppOptions {
     readonly sickReportRepository: ManagerSickReportRepository;
 }
 
+type ManagerPage = "schedule" | "planner" | "team" | "settings";
+
+const ACTIVE_MANAGER_PAGE_KEY = "pp-crew:active-manager-page";
+
+function readActiveManagerPage(): ManagerPage {
+    try {
+        const page = window.sessionStorage.getItem(ACTIVE_MANAGER_PAGE_KEY);
+        if (page === "planner" || page === "team" || page === "settings" || page === "schedule") return page;
+    } catch {
+        // Session storage is a convenience only; Schedule remains the safe default.
+    }
+    return "schedule";
+}
+
+function rememberActiveManagerPage(page: ManagerPage): void {
+    try {
+        window.sessionStorage.setItem(ACTIVE_MANAGER_PAGE_KEY, page);
+    } catch {
+        // Navigation remains functional when storage is unavailable.
+    }
+}
+
 export function renderApp(
     root: HTMLElement,
     options: AppOptions,
@@ -116,11 +138,7 @@ export function renderApp(
         options.employeeAccessRepository,
         options.timeOffRequestRepository,
         options.sickReportRepository,
-    );
-
-    renderSchedulePage(
-        pageContent,
-        options.store,
+        readActiveManagerPage(),
     );
 }
 
@@ -132,6 +150,7 @@ function attachNavigationListeners(
     employeeAccessRepository: EmployeeAccessRepository,
     timeOffRequestRepository: ManagerTimeOffRequestRepository,
     sickReportRepository: ManagerSickReportRepository,
+    initialPage: ManagerPage,
 ): void {
     let activeChangeGuard: PageChangeGuard | null = null;
     const sidebarPlannerButton = sidebar.querySelector<HTMLButtonElement>(
@@ -171,6 +190,7 @@ function attachNavigationListeners(
     };
 
     const navigate = async (
+        page: ManagerPage,
         active: HTMLButtonElement,
         render: () => PageChangeGuard | void,
     ): Promise<void> => {
@@ -182,6 +202,7 @@ function attachNavigationListeners(
         setActive(active);
         closeSidebar();
         activeChangeGuard = render() ?? null;
+        rememberActiveManagerPage(page);
     };
 
     window.addEventListener("beforeunload", (event) => {
@@ -192,23 +213,50 @@ function attachNavigationListeners(
 
     sidebarScheduleButton.addEventListener(
         "click",
-        () => void navigate(sidebarScheduleButton, () => renderSchedulePage(pageContent, store)),
+        () => void navigate("schedule", sidebarScheduleButton, () => renderSchedulePage(pageContent, store)),
     );
 
     sidebarPlannerButton.addEventListener(
         "click",
-        () => void navigate(sidebarPlannerButton, () => renderPlannerPage(pageContent, store)),
+        () => void navigate("planner", sidebarPlannerButton, () => renderPlannerPage(pageContent, store)),
     );
 
     sidebarEmployeePlanningButton.addEventListener(
         "click",
-        () => void navigate(sidebarEmployeePlanningButton, () => renderEmployeePlanningPage(
+        () => void navigate("team", sidebarEmployeePlanningButton, () => renderEmployeePlanningPage(
             pageContent, store, employeeAccessRepository, timeOffRequestRepository, sickReportRepository,
         )),
     );
 
     sidebarSettingsButton.addEventListener(
         "click",
-        () => void navigate(sidebarSettingsButton, () => renderSettingsPage(pageContent, store)),
+        () => void navigate("settings", sidebarSettingsButton, () => renderSettingsPage(pageContent, store)),
     );
+
+    const initialDestination: Record<ManagerPage, {
+        button: HTMLButtonElement;
+        render: () => PageChangeGuard | void;
+    }> = {
+        schedule: {
+            button: sidebarScheduleButton,
+            render: () => renderSchedulePage(pageContent, store),
+        },
+        planner: {
+            button: sidebarPlannerButton,
+            render: () => renderPlannerPage(pageContent, store),
+        },
+        team: {
+            button: sidebarEmployeePlanningButton,
+            render: () => renderEmployeePlanningPage(
+                pageContent, store, employeeAccessRepository, timeOffRequestRepository, sickReportRepository,
+            ),
+        },
+        settings: {
+            button: sidebarSettingsButton,
+            render: () => renderSettingsPage(pageContent, store),
+        },
+    };
+    const initial = initialDestination[initialPage];
+    setActive(initial.button);
+    activeChangeGuard = initial.render() ?? null;
 }

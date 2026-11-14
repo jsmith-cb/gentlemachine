@@ -162,8 +162,13 @@
     border-radius: 8px;
     color: var(--color-text-strong);
     background: var(--color-surface-selected);
-    cursor: pointer;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
 }
+
+.day-planner-shift:active,
+.day-planner-shift--moving { cursor: grabbing; }
 
 .day-planner-shift strong,
 .day-planner-shift-time {
@@ -179,7 +184,7 @@
     z-index: 2;
     border: 2px solid var(--color-primary);
     box-shadow: var(--shadow-card);
-    cursor: default;
+    cursor: grab;
 }
 
 .day-planner-shift--pending:not(.day-planner-shift--draft) {

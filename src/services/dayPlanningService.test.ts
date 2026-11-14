@@ -69,6 +69,28 @@ describe("saving a day plan", () => {
         expect(original.end).toBe("12:30");
     });
 
+    it("does not move a same-id shift from another week onto the edited day", () => {
+        const previousWeek = {
+            id: "colliding-id", employeeId: "a", date: "2026-11-05", start: "10:30", end: "15:30",
+        };
+        const currentWeek = {
+            id: "colliding-id", employeeId: "a", date: "2026-11-12", start: "12:00", end: "17:00",
+        };
+        const editedCurrentWeek = { ...currentWeek, end: "18:30" };
+
+        expect(applyDayPlanningChanges(
+            [previousWeek, currentWeek], [editedCurrentWeek], [],
+        )).toEqual([previousWeek, editedCurrentWeek]);
+
+        const state = createInitialPlannerState([previousWeek, currentWeek]);
+        state.employees = [{
+            ...state.employees[0]!, id: "a", maximumPaidMinutesPerDay: 7 * 60 + 30,
+        }];
+        const projected = applyDayPlanningChanges(state.shifts, [editedCurrentWeek], []);
+        expect(validateShift({ ...state, shifts: projected }, editedCurrentWeek)
+            .some(({ category }) => category === "hours")).toBe(false);
+    });
+
     it("applies staged removals in the same batch", () => {
         const removed = { id: "one", employeeId: "a", date: "2026-09-21", start: "10:30", end: "12:30" };
         const added = { ...removed, id: "two" };
