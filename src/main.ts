@@ -30,6 +30,7 @@ import { EmployeePortalController } from "./auth/EmployeePortalController";
 import { renderEmployeeSchedulePage } from "./pages/EmployeeSchedulePage";
 import { SupabaseEmployeeTimeOffRequestRepository, SupabaseManagerTimeOffRequestRepository } from "./infrastructure/SupabaseTimeOffRequestRepository";
 import { SupabaseEmployeeSickReportRepository, SupabaseManagerSickReportRepository } from "./infrastructure/SupabaseSickReportRepository";
+import { shouldKeepMountedWorkspaceDuringAuthTransition } from "./auth/workspaceSession";
 
 initializeTheme();
 
@@ -70,6 +71,12 @@ function startManagerApplication(applicationRoot: HTMLElement): void {
 
         controller.subscribe((state) => {
             const redirectRevision = ++employeeRedirectRevision;
+            // Supabase may briefly emit a loading state while refreshing the same session
+            // after a browser tab regains focus. Keep the mounted workspace—and any
+            // page-local editing transaction—alive until authorization actually changes.
+            if (shouldKeepMountedWorkspaceDuringAuthTransition(
+                state, activeStore !== null, activeManagerKey !== null,
+            )) return;
             if (state.status === "authenticated") {
                 const managerKey = `${state.manager.userId}:${state.manager.businessId}`;
                 if (activeManagerKey === managerKey) return;

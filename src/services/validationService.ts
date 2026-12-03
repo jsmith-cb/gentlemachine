@@ -36,6 +36,11 @@ import type {
     ValidationIssue,
 } from "../types/planning";
 
+/** Coverage describes schedule completeness, not whether an individual shift is structurally safe to persist. */
+export function isSchedulePersistenceBlockingIssue(issue: ValidationIssue): boolean {
+    return issue.severity === "error" && issue.category !== "coverage";
+}
+
 export function validateShift(
     state: PlannerState,
     shift: Shift,

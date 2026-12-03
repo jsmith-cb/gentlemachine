@@ -1045,11 +1045,16 @@ button {
 .weekly-mini-gap { position: absolute; right: 0; left: 0; background: color-mix(in srgb, var(--color-danger-soft) 68%, transparent); box-shadow: inset 3px 0 0 var(--color-danger-border); }
 .weekly-mini-shift { position: absolute; display: grid; grid-template-columns: minmax(0, 1fr) auto; min-height: 24px; overflow: hidden; color: var(--color-text); background: var(--color-primary-soft-strong); border: 1px solid var(--color-primary-border); border-radius: 6px; cursor: grab; touch-action: none; user-select: none; }
 .weekly-mini-shift:active, .weekly-mini-shift--moving { cursor: grabbing; }
+.weekly-mini-shift--resizing { z-index: 3; overflow: visible; border-color: var(--color-primary); box-shadow: 0 0 0 2px var(--color-primary-border); }
+.weekly-mini-resize { position: absolute; z-index: 4; right: 3px; left: 3px; display: none; height: 10px; background: var(--color-primary); border: 2px solid var(--color-surface); border-radius: 999px; cursor: ns-resize; touch-action: none; }
+.weekly-mini-resize--start { top: -6px; }
+.weekly-mini-resize--end { bottom: -6px; }
+.weekly-mini-shift--resizing .weekly-mini-resize { display: block; }
 .weekly-mini-shift:hover { border-color: var(--color-primary); box-shadow: 0 0 0 1px var(--color-primary-border); }
 .weekly-mini-shift:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
 .weekly-mini-shift > div { display: grid; align-content: start; min-width: 0; padding: 5px 3px 4px 6px; }
 .weekly-mini-shift strong { overflow: hidden; font-size: .61rem; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
-.weekly-mini-shift span { color: var(--color-text-secondary); font-size: .54rem; line-height: 1.2; white-space: nowrap; }
+.weekly-mini-shift-time { color: var(--color-text-secondary); font-size: .54rem; line-height: 1.2; white-space: nowrap; }
 .weekly-mini-shift > button { align-self: start; width: 19px; height: 19px; padding: 0; color: var(--color-text-faint); background: transparent; border: 0; border-radius: 5px; font-size: .8rem; cursor: pointer; }
 .weekly-mini-shift > button:hover { color: var(--color-danger-strong); background: var(--color-danger-soft); }
 .weekly-mini-shift > button:disabled { opacity: .35; cursor: not-allowed; }
@@ -1083,6 +1088,9 @@ button {
 .weekly-roster-person span { color: var(--color-text-muted); font-size: .68rem; }
 .weekly-roster-person small { color: var(--color-text-faint); font-size: .62rem; line-height: 1.35; }
 .weekly-roster-person .weekly-roster-balance { color: var(--color-text-secondary); font-weight: 700; }
+.weekly-roster-person .weekly-roster-balance--remaining { color: var(--color-warning); }
+.weekly-roster-person .weekly-roster-balance--over { color: #c65f2d; }
+.weekly-roster-person .weekly-roster-balance--target { color: var(--color-success); }
 .weekly-roster-help { margin: auto 0 0; padding-top: 12px; color: var(--color-text-faint); font-size: .68rem; line-height: 1.4; }
 
 .weekly-totals {

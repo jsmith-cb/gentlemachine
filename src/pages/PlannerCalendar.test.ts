@@ -202,4 +202,93 @@ describe("Planner calendar vacation markers", () => {
         expect(html).toContain('data-edit-week-shift="current-monday"');
         expect(html).toContain('data-edit-week-date="2026-11-02"');
     });
+
+    it("allows a partial week with coverage gaps to be saved", () => {
+        const state = createInitialPlannerState([
+            { id: "partial", employeeId: "a", date: "2026-11-02", start: "12:00", end: "18:00" },
+        ]);
+        state.selectedYear = 2026;
+        state.selectedMonth = 11;
+
+        const html = renderPlannerCalendar(
+            state, null, [{
+                severity: "error", category: "coverage", date: "2026-11-02",
+                message: "No store coverage 10:30–12:00.",
+            }], false, [], null, null,
+            { dirty: true, hardErrorCount: 0 }, "2026-11-02",
+        );
+
+        expect(html).toContain('data-save-builder="week"');
+        expect(html).not.toContain('data-save-builder="week" disabled');
+        expect(html).toContain("No store coverage 10:30–12:00.");
+    });
+
+    it("still blocks saving a week with an employee boundary violation", () => {
+        const state = createInitialPlannerState([
+            { id: "invalid", employeeId: "a", date: "2026-11-02", start: "09:00", end: "18:00" },
+        ]);
+        state.selectedYear = 2026;
+        state.selectedMonth = 11;
+
+        const html = renderPlannerCalendar(
+            state, null, [{
+                severity: "error", category: "availability", date: "2026-11-02", employeeId: "a",
+                message: "Employee A is unavailable at this time.",
+            }], false, [], null, null,
+            { dirty: true, hardErrorCount: 1 }, "2026-11-02",
+        );
+
+        expect(html).toContain('data-save-builder="week" disabled');
+    });
+
+    it("keeps an unchanged selected week clean when another week has a draft", () => {
+        const state = createInitialPlannerState();
+        state.selectedYear = 2026;
+        state.selectedMonth = 11;
+
+        const html = renderPlannerCalendar(
+            state, null, [], false, [], null, null,
+            { dirty: true, hardErrorCount: 0, selectedWeekDirty: false }, "2026-11-02",
+        );
+        const weeklyWorkspace = html.match(/<dialog class="weekly-workspace-dialog"[\s\S]*?<\/dialog>/)?.[0] ?? "";
+
+        expect(weeklyWorkspace).toContain('data-generate-week');
+        expect(weeklyWorkspace).not.toContain('data-save-builder="week"');
+        expect(weeklyWorkspace).not.toContain('data-cancel-builder');
+    });
+
+    it("shows weekly save and discard only for a dirty selected week", () => {
+        const state = createInitialPlannerState([
+            { id: "draft", employeeId: "a", date: "2026-11-03", start: "10:30", end: "15:30" },
+        ]);
+        state.selectedYear = 2026;
+        state.selectedMonth = 11;
+
+        const html = renderPlannerCalendar(
+            state, null, [], false, [], null, null,
+            { dirty: true, hardErrorCount: 0, selectedWeekDirty: true }, "2026-11-02",
+        );
+        const weeklyWorkspace = html.match(/<dialog class="weekly-workspace-dialog"[\s\S]*?<\/dialog>/)?.[0] ?? "";
+
+        expect(weeklyWorkspace).toContain('data-save-builder="week"');
+        expect(weeklyWorkspace).toContain('data-cancel-builder');
+        expect(weeklyWorkspace).not.toContain('data-delete-week');
+    });
+
+    it("allows deleting a clean selected week while another week has a draft", () => {
+        const state = createInitialPlannerState([
+            { id: "confirmed", employeeId: "a", date: "2026-11-03", start: "10:30", end: "15:30" },
+        ]);
+        state.selectedYear = 2026;
+        state.selectedMonth = 11;
+
+        const html = renderPlannerCalendar(
+            state, null, [], false, [], null, null,
+            { dirty: true, hardErrorCount: 0, selectedWeekDirty: false }, "2026-11-02",
+        );
+        const weeklyWorkspace = html.match(/<dialog class="weekly-workspace-dialog"[\s\S]*?<\/dialog>/)?.[0] ?? "";
+
+        expect(weeklyWorkspace).toContain('data-delete-week');
+        expect(weeklyWorkspace).not.toContain('data-save-builder="week"');
+    });
 });

@@ -24,7 +24,10 @@ describe("Weekly workspace", () => {
         expect(html).toContain('data-edit-week-date="2026-10-05"');
         expect(html).toContain('data-week-timeline');
         expect(html).toContain('data-opening-minutes="630" data-closing-minutes="1230"');
-        expect(html).toContain('aria-label="Edit or drag shift for Employee A, 10:30 to 15:30"');
+        expect(html).toContain('aria-label="Adjust shift for Employee A, 10:30 to 15:30. Double-click to open Day Planning."');
+        expect(html).toContain('data-week-resize="start"');
+        expect(html).toContain('data-week-resize="end"');
+        expect(html).toContain('class="weekly-mini-shift-time" data-week-shift-time');
         expect(html).toContain('data-delete-shift="one"');
         expect(html).toContain('data-delete-shift="two"');
         expect(html).toContain('data-drag-employee="a"');
@@ -42,7 +45,7 @@ describe("Weekly workspace", () => {
             { id: "one", employeeId: "a", date: "2026-10-05", start: "10:30", end: "15:30" },
         ]);
         const html = renderWeeklyWorkspace(
-            state, "2026-10-05", [], "", null, [], null, false,
+            state, "2026-10-05", [], "", null, [], null,
             { canGenerate: false, dirty: true, hardErrorCount: 0, feedback: null },
         );
 
@@ -51,9 +54,12 @@ describe("Weekly workspace", () => {
 
     it("renders a seventh timeline when Sunday is an operating day", () => {
         const state = createInitialPlannerState([]);
-        state.storeHours.days = state.storeHours.days.map((day) => day.dayOfWeek === 0
-            ? { dayOfWeek: 0, isOpen: true, openTime: "11:00", closeTime: "17:00" }
-            : day);
+        state.storeHours = {
+            ...state.storeHours,
+            days: state.storeHours.days.map((day) => day.dayOfWeek === 0
+                ? { dayOfWeek: 0, isOpen: true, openTime: "11:00", closeTime: "17:00" }
+                : day),
+        };
 
         const html = renderWeeklyWorkspace(state, "2026-10-05");
 
@@ -62,15 +68,17 @@ describe("Weekly workspace", () => {
         expect(html).toContain("Store hours 11:00 to 17:00");
     });
 
-    it("disables deletion while other schedule changes are unfinished", () => {
+    it("keeps shift removal available while schedule changes are unfinished", () => {
         const state = createInitialPlannerState([
             { id: "one", employeeId: "a", date: "2026-10-05", start: "10:30", end: "15:30" },
         ]);
 
-        const html = renderWeeklyWorkspace(state, "2026-10-05", [], "", null, [], null, false);
+        const html = renderWeeklyWorkspace(state, "2026-10-05", [], "", null, [], null, {
+            canGenerate: false, dirty: true, hardErrorCount: 0, feedback: null,
+        });
 
         expect(html).toContain('data-delete-shift="one"');
-        expect(html).toContain('disabled title="Save or cancel the unfinished schedule changes first"');
+        expect(html).not.toContain('disabled title="Save or cancel the unfinished schedule changes first"');
     });
 
     it("places dated errors on their day instead of in weekly guidance", () => {
@@ -115,14 +123,14 @@ describe("Weekly workspace", () => {
         const state = createInitialPlannerState([]);
 
         const empty = renderWeeklyWorkspace(
-            state, "2026-11-02", [], "", null, [], null, true,
+            state, "2026-11-02", [], "", null, [], null,
             { canGenerate: true, dirty: false, hardErrorCount: 0, feedback: null },
         );
         expect(empty).toContain("data-generate-week");
         expect(empty).toContain("Generate this week");
 
         const draft = renderWeeklyWorkspace(
-            state, "2026-11-02", [], "", null, [], null, false,
+            state, "2026-11-02", [], "", null, [], null,
             {
                 canGenerate: false,
                 dirty: true,
@@ -139,7 +147,7 @@ describe("Weekly workspace", () => {
     it("blocks saving a generated week while that week has a hard error", () => {
         const state = createInitialPlannerState([]);
         const html = renderWeeklyWorkspace(
-            state, "2026-11-02", [], "", null, [], null, false,
+            state, "2026-11-02", [], "", null, [], null,
             { canGenerate: false, dirty: true, hardErrorCount: 1, feedback: null },
         );
 
@@ -177,7 +185,24 @@ describe("Weekly workspace", () => {
         const html = renderWeeklyWorkspace(state, "2026-11-02");
 
         expect(html).toContain("20:00 remaining");
-        expect(html).toContain("3 planned days · Next 6:30");
-        expect(html).toContain("6 workable days remain; 5 additional days allowed");
+        expect(html).toContain("3 new days planned · Next 6:30");
+        expect(html).toContain("Current days 0:00 · New days 40:00");
+        expect(html).toContain("6 additional workable days; 5 additional days allowed");
+    });
+
+    it("shows shortfall-aware suggestions and no capacity instead of inventing overtime", () => {
+        const state = createInitialPlannerState([
+            { id: "full", employeeId: "a", date: "2026-11-02", start: "10:30", end: "18:30" },
+        ]);
+        state.employees = [{
+            ...state.employees[0]!, weeklyTargetMinutes: 4 * 60, maxDaysPerWeek: 1,
+            maximumPaidMinutesPerDay: 8 * 60,
+            availability: { days: [1], earliestStart: "10:30", latestEnd: "18:30" },
+        }];
+
+        const html = renderWeeklyWorkspace(state, "2026-11-02");
+
+        expect(html).toContain("No remaining capacity");
+        expect(html).not.toContain("optional overtime");
     });
 });

@@ -12,6 +12,7 @@ import { validateShift } from "./validationService";
 import type { Employee, PlannerState, Shift, ValidationIssue } from "../types/planning";
 
 const SCHEDULING_INCREMENT_MINUTES = 30;
+export const WEEKLY_OVERTIME_FALLBACK_SHIFT_MINUTES = 2 * 60;
 
 export interface WeeklyEmployeeSchedulingBalance {
     targetMinutes: number;
@@ -20,8 +21,13 @@ export interface WeeklyEmployeeSchedulingBalance {
     overMinutes: number;
     remainingAllowableWorkdays: number;
     remainingWorkableDays: number;
+    existingWorkdaysWithCapacity: number;
     plannedWorkingDays: number;
+    plannedShiftBlocks: number;
     suggestedShiftMinutes: number;
+    optionalShiftMinutes: number;
+    existingWorkdayCapacityMinutes: number;
+    additionalWorkdayCapacityMinutes: number;
     availableCapacityMinutes: number;
     projectedShortfallMinutes: number;
 }
@@ -57,6 +63,7 @@ function freeIntervals(start: number, end: number, shifts: readonly Shift[]): Ar
 
 function daySchedulingCapacity(state: PlannerState, employee: Employee, date: string): {
     capacity: number;
+    blockCapacities: number[];
     intervals: Array<{ start: number; end: number }>;
 } | null {
     const availability = availableTeamForDay(state, date)
@@ -68,10 +75,36 @@ function daySchedulingCapacity(state: PlannerState, employee: Employee, date: st
     const scheduled = existing.reduce((total, shift) => total + getShiftDurationMinutes(shift), 0);
     const dailyRemaining = Math.max(0, getEffectiveMaximumPaidMinutesPerDay(employee) - scheduled);
     const intervals = freeIntervals(legalStart, legalEnd, existing);
-    const longestInterval = intervals.reduce(
-        (longest, interval) => Math.max(longest, interval.end - interval.start), 0,
+    const usableIntervalMinutes = intervals
+        .map((interval) => interval.end - interval.start)
+        .filter((minutes) => minutes >= SCHEDULING_INCREMENT_MINUTES)
+        .sort((left, right) => right - left);
+    const capacity = Math.min(
+        dailyRemaining,
+        usableIntervalMinutes.reduce((total, minutes) => total + minutes, 0),
     );
-    return { capacity: Math.min(dailyRemaining, longestInterval), intervals };
+    const selectedIntervals: number[] = [];
+    let selectedCapacity = 0;
+    for (const minutes of usableIntervalMinutes) {
+        if (selectedCapacity >= capacity) break;
+        selectedIntervals.push(minutes);
+        selectedCapacity += minutes;
+    }
+    let unallocatedCapacity = capacity;
+    const blockCapacities = selectedIntervals.map((minutes, index) => {
+        const remainingBlocks = selectedIntervals.length - index - 1;
+        const allocated = Math.min(
+            minutes,
+            unallocatedCapacity - remainingBlocks * SCHEDULING_INCREMENT_MINUTES,
+        );
+        unallocatedCapacity -= allocated;
+        return allocated;
+    }).filter((minutes) => minutes >= SCHEDULING_INCREMENT_MINUTES);
+    return {
+        capacity: blockCapacities.reduce((total, minutes) => total + minutes, 0),
+        blockCapacities,
+        intervals,
+    };
 }
 
 function roundedSuggestedDuration(remainingMinutes: number, plannedDays: number): number {
@@ -79,6 +112,47 @@ function roundedSuggestedDuration(remainingMinutes: number, plannedDays: number)
     const average = remainingMinutes / plannedDays;
     const rounded = Math.floor(average / SCHEDULING_INCREMENT_MINUTES) * SCHEDULING_INCREMENT_MINUTES;
     return Math.min(remainingMinutes, Math.max(Math.min(remainingMinutes, SCHEDULING_INCREMENT_MINUTES), rounded));
+}
+
+type DayCapacity = {
+    existingWorkday: boolean;
+    capacity: number;
+    blockCapacities: number[];
+};
+
+export function estimateWeeklyCapacityPlan(
+    capacitiesByDay: readonly DayCapacity[],
+    remainingMinutes: number,
+    remainingAllowableWorkdays: number,
+): {
+    existingDays: DayCapacity[];
+    allowedAdditionalDays: DayCapacity[];
+    plannedAdditionalDays: DayCapacity[];
+    plannedShiftBlocks: number;
+} {
+    const existingDays = capacitiesByDay.filter(({ existingWorkday }) => existingWorkday);
+    const allowedAdditionalDays = capacitiesByDay.filter(({ existingWorkday }) => !existingWorkday)
+        .sort((left, right) => right.capacity - left.capacity)
+        .slice(0, remainingAllowableWorkdays);
+    const plannedAdditionalDays: DayCapacity[] = [];
+    let plannedCapacity = existingDays.reduce((total, { capacity }) => total + capacity, 0);
+    for (const day of allowedAdditionalDays) {
+        if (plannedCapacity >= remainingMinutes) break;
+        plannedAdditionalDays.push(day);
+        plannedCapacity += day.capacity;
+    }
+    const blockCapacities = [...existingDays, ...plannedAdditionalDays]
+        .flatMap(({ blockCapacities }) => blockCapacities)
+        .sort((left, right) => right - left);
+    let plannedShiftBlocks = 0;
+    let accumulatedBlockCapacity = 0;
+    for (const capacity of blockCapacities) {
+        if (accumulatedBlockCapacity >= remainingMinutes) break;
+        plannedShiftBlocks += 1;
+        accumulatedBlockCapacity += capacity;
+    }
+    if (remainingMinutes === 0) plannedShiftBlocks = 0;
+    return { existingDays, allowedAdditionalDays, plannedAdditionalDays, plannedShiftBlocks };
 }
 
 export function getWeeklyEmployeeSchedulingBalance(
@@ -100,30 +174,53 @@ export function getWeeklyEmployeeSchedulingBalance(
     const remainingMinutes = Math.max(0, targetMinutes - scheduledMinutes);
     const daysWorked = new Set(weekShifts.map(({ date }) => date));
     const remainingAllowableWorkdays = Math.max(0, employee.maxDaysPerWeek - daysWorked.size);
-    const allCapacities = Array.from({ length: 7 }, (_, index) => addDays(weekStart, index))
-        .filter((date) => !daysWorked.has(date))
-        .map((date) => daySchedulingCapacity(state, employee, date)?.capacity ?? 0)
-        .filter((capacity) => capacity > 0)
-        .sort((left, right) => right - left);
-    const capacities = allCapacities.slice(0, remainingAllowableWorkdays);
-    const availableCapacityMinutes = capacities.reduce((total, capacity) => total + capacity, 0);
-    let plannedWorkingDays = 0;
-    let accumulatedCapacity = 0;
-    for (const capacity of capacities) {
-        plannedWorkingDays += 1;
-        accumulatedCapacity += capacity;
-        if (accumulatedCapacity >= remainingMinutes) break;
-    }
-    if (remainingMinutes === 0) plannedWorkingDays = 0;
+    const capacitiesByDay: DayCapacity[] = Array.from({ length: 7 }, (_, index) => addDays(weekStart, index))
+        .map((date) => {
+            const schedulingCapacity = daySchedulingCapacity(state, employee, date);
+            return {
+            date,
+            existingWorkday: daysWorked.has(date),
+                capacity: schedulingCapacity?.capacity ?? 0,
+                blockCapacities: schedulingCapacity?.blockCapacities ?? [],
+            };
+        })
+        .filter(({ capacity }) => capacity > 0);
+    const capacityPlan = estimateWeeklyCapacityPlan(
+        capacitiesByDay, remainingMinutes, remainingAllowableWorkdays,
+    );
+    const existingWorkdayCapacities = capacityPlan.existingDays;
+    const allAdditionalWorkdayCapacities = capacitiesByDay.filter(({ existingWorkday }) => !existingWorkday)
+        .sort((left, right) => right.capacity - left.capacity);
+    const additionalWorkdayCapacities = capacityPlan.allowedAdditionalDays;
+    const existingWorkdayCapacityMinutes = existingWorkdayCapacities.reduce(
+        (total, { capacity }) => total + capacity, 0,
+    );
+    const additionalWorkdayCapacityMinutes = additionalWorkdayCapacities.reduce(
+        (total, { capacity }) => total + capacity, 0,
+    );
+    const availableCapacityMinutes = existingWorkdayCapacityMinutes + additionalWorkdayCapacityMinutes;
+    const plannedShiftBlocks = capacityPlan.plannedShiftBlocks;
+    const plannedWorkingDays = remainingMinutes === 0 ? 0 : capacityPlan.plannedAdditionalDays.length;
+    const feasibleRemainingMinutes = Math.min(remainingMinutes, availableCapacityMinutes);
+    const largestContiguousCapacity = [...existingWorkdayCapacities, ...additionalWorkdayCapacities]
+        .flatMap(({ blockCapacities }) => blockCapacities)
+        .reduce((largest, minutes) => Math.max(largest, minutes), 0);
     return {
         targetMinutes,
         scheduledMinutes,
         remainingMinutes,
         overMinutes: Math.max(0, scheduledMinutes - targetMinutes),
         remainingAllowableWorkdays,
-        remainingWorkableDays: allCapacities.length,
+        remainingWorkableDays: allAdditionalWorkdayCapacities.length,
+        existingWorkdaysWithCapacity: existingWorkdayCapacities.length,
         plannedWorkingDays,
-        suggestedShiftMinutes: roundedSuggestedDuration(remainingMinutes, plannedWorkingDays),
+        plannedShiftBlocks,
+        suggestedShiftMinutes: roundedSuggestedDuration(feasibleRemainingMinutes, plannedShiftBlocks),
+        optionalShiftMinutes: remainingMinutes === 0
+            ? Math.min(WEEKLY_OVERTIME_FALLBACK_SHIFT_MINUTES, largestContiguousCapacity)
+            : 0,
+        existingWorkdayCapacityMinutes,
+        additionalWorkdayCapacityMinutes,
         availableCapacityMinutes,
         projectedShortfallMinutes: Math.max(0, remainingMinutes - availableCapacityMinutes),
     };
@@ -160,15 +257,17 @@ export function proposeEmployeeShiftForDay(
     if (!alreadyWorksThisDay && balance.remainingAllowableWorkdays <= 0) {
         return { valid: false, message: "This employee has reached their maximum working days for the week.", issues: [] };
     }
-    if (balance.remainingMinutes <= 0) {
-        return { valid: false, message: "This employee has no contracted hours remaining this week.", issues: [] };
-    }
     if (capacity.capacity <= 0) {
         return { valid: false, message: "This employee has no remaining scheduling capacity on this day.", issues: [] };
     }
+    const suggestedDuration = balance.remainingMinutes > 0
+        ? balance.suggestedShiftMinutes
+        : balance.optionalShiftMinutes;
+    if (suggestedDuration <= 0) {
+        return { valid: false, message: "This employee has no remaining scheduling capacity this week.", issues: [] };
+    }
     const desiredDuration = Math.min(
-        balance.suggestedShiftMinutes || balance.remainingMinutes,
-        balance.remainingMinutes,
+        suggestedDuration,
         capacity.capacity,
     );
     const candidates = [...preferredIntervals(capacity.intervals, employee, date), ...capacity.intervals];

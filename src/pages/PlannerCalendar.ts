@@ -14,6 +14,7 @@ import {
 import { getWeekStartDate } from "../services/hoursService";
 import { renderWeeklyWorkspace } from "./WeeklyWorkspace";
 import { renderEmployeeWeekDrawer } from "./EmployeeWeekDrawer";
+import { isSchedulePersistenceBlockingIssue } from "../services/validationService";
 
 const DAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 
@@ -53,7 +54,8 @@ export function renderPlannerCalendar(
     weekSummaries: EmployeeWeekSummary[] = [],
     selection: CalendarSelection = null,
     duplicateDestination: DuplicateDestination = null,
-    workingChanges: { dirty: boolean; hardErrorCount: number } = { dirty: false, hardErrorCount: 0 },
+    workingChanges: { dirty: boolean; hardErrorCount: number; selectedWeekDirty?: boolean } =
+        { dirty: false, hardErrorCount: 0 },
     selectedWeekStart: string | null = null,
     employeeDrawer: { open: boolean; weekStart: string; search: string } | null = null,
     pendingDelete: { shiftId: string; error: string | null } | null = null,
@@ -73,12 +75,15 @@ export function renderPlannerCalendar(
         : "Varies by day";
     const selectedWeekEnd = selectedWeekStart ? addDays(selectedWeekStart, 6) : null;
     const selectedWeekHardErrors = selectedWeekStart && selectedWeekEnd
-        ? scheduleIssues.filter((issue) => issue.severity === "error" && (
+        ? scheduleIssues.filter((issue) => isSchedulePersistenceBlockingIssue(issue) && (
             (issue.date !== undefined && issue.date >= selectedWeekStart && issue.date <= selectedWeekEnd) ||
             issue.weekStart === selectedWeekStart ||
             issue.message.includes(`${selectedWeekStart}–${selectedWeekEnd}`)
         )).length
         : 0;
+    const selectedWeekDirty = selectedWeekStart
+        ? workingChanges.selectedWeekDirty ?? workingChanges.dirty
+        : false;
     return `
         <div class="planner-meta">
             <div class="planner-schedule-facts">
@@ -123,11 +128,10 @@ export function renderPlannerCalendar(
             state, selectedWeekStart, weekSummaries, weeklyInteraction?.employeeSearch ?? "",
             weeklyInteraction?.selectedEmployeeId ?? null, scheduleIssues,
             weeklyInteraction?.dropFeedback ?? null,
-            !workingChanges.dirty,
             {
-                canGenerate: !workingChanges.dirty && !state.shifts.some(({ date }) =>
+                canGenerate: !selectedWeekDirty && !state.shifts.some(({ date }) =>
                     date >= selectedWeekStart && date <= addDays(selectedWeekStart, 6)),
-                dirty: workingChanges.dirty,
+                dirty: selectedWeekDirty,
                 hardErrorCount: selectedWeekHardErrors,
                 feedback: weeklyInteraction?.generationFeedback ?? null,
             },
@@ -495,7 +499,7 @@ function renderDeleteShiftConfirmation(state: PlannerState, shiftId: string, err
         <div class="delete-shift-copy">
             <strong>${escapeHtml(employee ? employeeFullName(employee) : shift.employeeId)}</strong>
             <span>${formatShortDate(shift.date)} · ${escapeHtml(shift.start)}–${escapeHtml(shift.end)}</span>
-            <p>This removes the shift from the canonical schedule. This action cannot be undone.</p>
+            <p>This shift will be permanently deleted from the schedule. This can not be undone.</p>
             ${error ? `<p class="delete-shift-error" role="alert">${escapeHtml(error)}</p>` : ""}
         </div>
         <div class="crew-dialog-actions"><button type="button" class="secondary-button" data-cancel-delete-shift>Cancel</button>
@@ -515,7 +519,7 @@ function renderDeleteWeekConfirmation(state: PlannerState, weekStart: string, er
         <div class="delete-shift-copy">
             <strong>${formatShortDate(weekStart)} – ${formatShortDate(weekEnd)}</strong>
             <span>${count} shift${count === 1 ? "" : "s"} will be removed</span>
-            <p>This removes every shift in this scheduling week from the canonical schedule. This action cannot be undone.</p>
+            <p>All shifts in this week will be permanently deleted from the schedule. This can not be undone.</p>
             ${error ? `<p class="delete-shift-error" role="alert">${escapeHtml(error)}</p>` : ""}
         </div>
         <div class="crew-dialog-actions"><button type="button" class="secondary-button" data-cancel-delete-week>Cancel</button>

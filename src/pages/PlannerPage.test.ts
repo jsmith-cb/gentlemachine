@@ -1,11 +1,109 @@
 import { describe, expect, it } from "vitest";
 import { createInitialPlannerState } from "../state/plannerState";
 import {
+    createWeekDiscardTransaction,
+    createWeekSaveTransaction,
     generateDraftForEmptyPlanningWeek,
     planningWeekHasShifts,
+    weekHasWorkingChanges,
 } from "./PlannerPage";
+import { renderWeeklyWorkspace } from "./WeeklyWorkspace";
 
 describe("Planner weekly generation integration", () => {
+    it("derives dirty state independently for each week", () => {
+        const confirmed = [
+            { id: "first", employeeId: "a", date: "2026-11-03", start: "10:30", end: "15:30" },
+            { id: "second", employeeId: "b", date: "2026-11-10", start: "10:30", end: "15:30" },
+        ];
+        const working = [confirmed[0], { ...confirmed[1], end: "17:30" }];
+
+        expect(weekHasWorkingChanges(confirmed, working, "2026-11-02")).toBe(false);
+        expect(weekHasWorkingChanges(confirmed, working, "2026-11-09")).toBe(true);
+    });
+
+    it("detects added and deleted shifts within the selected week", () => {
+        const confirmed = [
+            { id: "deleted", employeeId: "a", date: "2026-11-03", start: "10:30", end: "15:30" },
+        ];
+        const withAddition = [
+            ...confirmed,
+            { id: "added", employeeId: "b", date: "2026-11-04", start: "12:00", end: "16:00" },
+        ];
+
+        expect(weekHasWorkingChanges(confirmed, withAddition, "2026-11-02")).toBe(true);
+        expect(weekHasWorkingChanges(confirmed, [], "2026-11-02")).toBe(true);
+    });
+
+    it("discards added, modified, and deleted shifts only in the selected week", () => {
+        const confirmed = [
+            { id: "restore-modified", employeeId: "a", date: "2026-11-03", start: "10:30", end: "15:30" },
+            { id: "restore-deleted", employeeId: "b", date: "2026-11-04", start: "12:00", end: "16:00" },
+            { id: "outside", employeeId: "c", date: "2026-11-10", start: "10:30", end: "15:30" },
+        ];
+        const working = [
+            { ...confirmed[0], end: "17:30" },
+            { id: "week-added", employeeId: "d", date: "2026-11-05", start: "14:00", end: "18:00" },
+            { ...confirmed[2], end: "17:30" },
+            { id: "outside-added", employeeId: "e", date: "2026-11-11", start: "12:00", end: "16:00" },
+        ];
+
+        const result = createWeekDiscardTransaction(confirmed, working, "2026-11-02");
+
+        expect(result.shiftsAfterDiscard).toEqual([
+            working[2],
+            working[3],
+            confirmed[0],
+            confirmed[1],
+        ]);
+        expect(result.hasRemainingChanges).toBe(true);
+    });
+
+    it("clears the dirty result when the selected week contains all working changes", () => {
+        const confirmed = [
+            { id: "week", employeeId: "a", date: "2026-11-03", start: "10:30", end: "15:30" },
+            { id: "outside", employeeId: "b", date: "2026-11-10", start: "10:30", end: "15:30" },
+        ];
+        const working = [{ ...confirmed[0], end: "17:30" }, confirmed[1]];
+
+        const result = createWeekDiscardTransaction(confirmed, working, "2026-11-02");
+
+        expect(result.shiftsAfterDiscard).toEqual([confirmed[1], confirmed[0]]);
+        expect(result.hasRemainingChanges).toBe(false);
+    });
+
+    it("builds a week-scoped save without committing unrelated working changes", () => {
+        const confirmed = [
+            { id: "week", employeeId: "a", date: "2026-11-03", start: "10:30", end: "15:30" },
+            { id: "outside", employeeId: "b", date: "2026-11-10", start: "10:30", end: "15:30" },
+        ];
+        const working = [
+            { ...confirmed[0], end: "16:30" },
+            { ...confirmed[1], end: "17:30" },
+            { id: "outside-draft", employeeId: "c", date: "2026-11-11", start: "12:00", end: "16:00" },
+        ];
+
+        const result = createWeekSaveTransaction(confirmed, working, "2026-11-02");
+
+        expect(result.shiftsToPersist).toEqual([
+            confirmed[1],
+            working[0],
+        ]);
+        expect(result.hasRemainingChanges).toBe(true);
+    });
+
+    it("reports a clean transaction when only the selected week changed", () => {
+        const confirmed = [
+            { id: "week", employeeId: "a", date: "2026-11-03", start: "10:30", end: "15:30" },
+            { id: "outside", employeeId: "b", date: "2026-11-10", start: "10:30", end: "15:30" },
+        ];
+        const working = [{ ...confirmed[0], end: "16:30" }, confirmed[1]];
+
+        const result = createWeekSaveTransaction(confirmed, working, "2026-11-02");
+
+        expect(result.shiftsToPersist).toEqual([confirmed[1], working[0]]);
+        expect(result.hasRemainingChanges).toBe(false);
+    });
+
     it("adds a November week to working Planner state without changing employees or other weeks", () => {
         const state = createInitialPlannerState([
             { id: "prior", employeeId: "a", date: "2026-10-26", start: "10:30", end: "12:30" },
@@ -41,6 +139,24 @@ describe("Planner weekly generation integration", () => {
 
         expect(result).toEqual({ state, outcome: "blocked" });
         expect(result.state.shifts).toEqual([existing]);
+    });
+
+    it("renders generated shifts with the same weekly adjustment interactions", () => {
+        const state = createInitialPlannerState();
+        state.selectedYear = 2026;
+        state.selectedMonth = 11;
+
+        const result = generateDraftForEmptyPlanningWeek(state, "2026-11-02");
+        expect(result.outcome).toBe("generated");
+        const generated = result.state.shifts.find(({ date }) =>
+            date >= "2026-11-02" && date <= "2026-11-08");
+        expect(generated).toBeDefined();
+
+        const html = renderWeeklyWorkspace(result.state, "2026-11-02");
+        expect(html).toContain(`class="weekly-mini-shift" data-edit-week-shift="${generated!.id}"`);
+        expect(html).toContain('data-week-resize="start"');
+        expect(html).toContain('data-week-resize="end"');
+        expect(html).not.toContain("weekly-mini-shift--generated");
     });
 
     it("does not create state when configuration produces no shifts", () => {

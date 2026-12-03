@@ -2,7 +2,9 @@ import { employeeFullName } from "../services/employeeIdentity";
 import { getCoverageGapsForDate } from "../services/coverageService";
 import { formatDifferenceMinutes, formatMinutes, timeToMinutes } from "../services/hoursService";
 import { getOpenOperatingDays, getOperatingHoursForDate } from "../services/storeHoursService";
-import { getWeeklyEmployeeSchedulingBalance } from "../services/weeklyPlanningService";
+import {
+    getWeeklyEmployeeSchedulingBalance,
+} from "../services/weeklyPlanningService";
 import type { EmployeeWeekSummary, PlannerState, Shift, ValidationIssue } from "../types/planning";
 
 const DAY_LABELS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
@@ -44,7 +46,7 @@ function layoutMiniShifts(shifts: Shift[]): MiniShiftLayout[] {
     return positioned.map(({ shift, lane }) => ({ shift, lane, lanes }));
 }
 
-function renderMiniTimeline(state: PlannerState, date: string, canDeleteShifts: boolean): string {
+function renderMiniTimeline(state: PlannerState, date: string): string {
     const operating = getOperatingHoursForDate(state.storeHours, date);
     if (!operating) return `<div class="weekly-mini-timeline weekly-mini-timeline--closed">Closed</div>`;
     const opening = timeToMinutes(operating.open);
@@ -77,11 +79,12 @@ function renderMiniTimeline(state: PlannerState, date: string, canDeleteShifts: 
                 return `<article class="weekly-mini-shift" data-edit-week-shift="${escapeHtml(shift.id)}"
                     data-edit-week-date="${escapeHtml(date)}"
                     style="top:${top}%;height:${height}%;left:${lane * width}%;width:${width}%"
-                    role="button" tabindex="0" aria-label="Edit or drag shift for ${escapeHtml(name)}, ${escapeHtml(shift.start)} to ${escapeHtml(shift.end)}">
-                    <div><strong>${escapeHtml(name)}</strong><span>${escapeHtml(shift.start)}–${escapeHtml(shift.end)}</span></div>
+                    role="button" tabindex="0" aria-label="Adjust shift for ${escapeHtml(name)}, ${escapeHtml(shift.start)} to ${escapeHtml(shift.end)}. Double-click to open Day Planning.">
+                    <span class="weekly-mini-resize weekly-mini-resize--start" data-week-resize="start" aria-hidden="true"></span>
+                    <div><strong>${escapeHtml(name)}</strong><span class="weekly-mini-shift-time" data-week-shift-time>${escapeHtml(shift.start)}–${escapeHtml(shift.end)}</span></div>
                     <button type="button" data-delete-shift="${escapeHtml(shift.id)}"
-                        ${canDeleteShifts ? "" : 'disabled title="Save or cancel the unfinished schedule changes first"'}
                         aria-label="Delete shift for ${escapeHtml(name)}">×</button>
+                    <span class="weekly-mini-resize weekly-mini-resize--end" data-week-resize="end" aria-hidden="true"></span>
                 </article>`;
             }).join("")}
         </div>
@@ -96,7 +99,6 @@ export function renderWeeklyWorkspace(
     selectedEmployeeId: string | null = null,
     issues: ValidationIssue[] = [],
     dropFeedback: { date: string; message: string; severity: "error" | "success" } | null = null,
-    canDeleteShifts = true,
     generation: {
         canGenerate: boolean;
         dirty: boolean;
@@ -153,7 +155,6 @@ export function renderWeeklyWorkspace(
                             dateForWeekday(weekStart, weekday),
                             weekday,
                             dropFeedback,
-                            canDeleteShifts,
                             weekIssues.filter((issue) => issue.date === dateForWeekday(weekStart, weekday)),
                         )).join("")}
                     </div>
@@ -180,7 +181,6 @@ function renderDay(
     date: string,
     weekday: number,
     feedback: { date: string; message: string; severity: "error" | "success" } | null,
-    canDeleteShifts: boolean,
     issues: ValidationIssue[],
 ): string {
     const hasError = issues.some(({ severity }) => severity === "error");
@@ -188,7 +188,7 @@ function renderDay(
         <button type="button" class="weekly-workspace-day-header" data-open-week-day="${date}">
             <span>${DAY_LABELS[weekday]}</span><strong>${shortDate(date)}</strong>
         </button>
-        ${renderMiniTimeline(state, date, canDeleteShifts)}
+        ${renderMiniTimeline(state, date)}
         ${issues.length ? `<div class="weekly-day-issues" aria-label="Issues for ${shortDate(date)}">${issues.map((issue) =>
             `<p class="weekly-day-issue weekly-day-issue--${issue.severity}"><strong>${issue.severity === "error" ? "Error" : "Guidance"}</strong><span>${escapeHtml(issue.message)}</span></p>`,
         ).join("")}</div>` : ""}
@@ -220,18 +220,37 @@ function renderRoster(
                     : `${formatMinutes(balance.remainingMinutes)} remaining`;
             const next = balance.suggestedShiftMinutes > 0
                 ? `Next ${formatMinutes(balance.suggestedShiftMinutes)}`
-                : balance.remainingMinutes > 0 ? "No feasible shift" : "Target satisfied";
-            const dayCount = `${balance.plannedWorkingDays} planned day${balance.plannedWorkingDays === 1 ? "" : "s"}`;
+                : balance.remainingMinutes > 0
+                    ? "No remaining capacity"
+                    : balance.overMinutes > 0
+                        ? balance.optionalShiftMinutes > 0
+                            ? `Next ${formatMinutes(balance.optionalShiftMinutes)} optional overtime`
+                            : "No remaining capacity"
+                        : balance.optionalShiftMinutes > 0
+                            ? `Next ${formatMinutes(balance.optionalShiftMinutes)} optional`
+                            : "No remaining capacity";
+            const balanceClass = balance.overMinutes > 0
+                ? " weekly-roster-balance--over"
+                : balance.remainingMinutes > 0
+                    ? " weekly-roster-balance--remaining"
+                    : " weekly-roster-balance--target";
+            const dayCount = `${balance.plannedWorkingDays} new day${balance.plannedWorkingDays === 1 ? "" : "s"} planned`;
+            const capacity = `Current days ${formatMinutes(balance.existingWorkdayCapacityMinutes)} · ` +
+                `New days ${formatMinutes(balance.additionalWorkdayCapacityMinutes)}`;
             const shortfall = balance.projectedShortfallMinutes > 0
                 ? ` · ${formatMinutes(balance.projectedShortfallMinutes)} projected shortfall` : "";
-            const detail = `${status}. ${balance.remainingWorkableDays} workable days remain; ` +
+            const detail = `${status}. ${formatMinutes(balance.existingWorkdayCapacityMinutes)} capacity remains ` +
+                `on ${balance.existingWorkdaysWithCapacity} scheduled days; ` +
+                `${formatMinutes(balance.additionalWorkdayCapacityMinutes)} capacity remains on additional days. ` +
+                `${balance.remainingWorkableDays} additional workable days; ` +
                 `${balance.remainingAllowableWorkdays} additional days allowed. ${next}.${shortfall}`;
             return `<button type="button" draggable="true" class="weekly-roster-person${selectedEmployeeId === employee.id ? " weekly-roster-person--selected" : ""}"
                 data-drag-employee="${escapeHtml(employee.id)}" data-employee-name="${escapeHtml(name.toLocaleLowerCase())}"
                 title="${escapeHtml(detail)}" ${query && !name.toLocaleLowerCase().includes(query) ? "hidden" : ""}>
                 <strong>${escapeHtml(name)}</strong>
-                <span class="weekly-roster-balance">${status}</span>
+                <span class="weekly-roster-balance${balanceClass}">${status}</span>
                 <small>${dayCount} · ${next}${shortfall}</small>
+                <small>${capacity}</small>
             </button>`;
         }).join("")}</div>
         <p class="weekly-roster-help">Drag an employee onto a day to add a proposed shift.</p>
