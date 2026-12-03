@@ -3,6 +3,7 @@ import { createInitialPlannerState } from "../state/plannerState";
 import {
     createWeekDiscardTransaction,
     createWeekSaveTransaction,
+    createShiftDeleteTransaction,
     generateDraftForEmptyPlanningWeek,
     planningWeekHasShifts,
     weekHasWorkingChanges,
@@ -10,6 +11,37 @@ import {
 import { renderWeeklyWorkspace } from "./WeeklyWorkspace";
 
 describe("Planner weekly generation integration", () => {
+    it("deletes a confirmed shift without persisting unrelated working drafts", () => {
+        const confirmed = [
+            { id: "delete", employeeId: "a", date: "2026-11-03", start: "10:30", end: "15:30" },
+            { id: "confirmed", employeeId: "b", date: "2026-11-10", start: "10:30", end: "15:30" },
+        ];
+        const working = [
+            confirmed[0],
+            { ...confirmed[1], end: "17:30" },
+            { id: "draft", employeeId: "c", date: "2026-11-11", start: "12:00", end: "16:00" },
+        ];
+
+        const result = createShiftDeleteTransaction(confirmed, working, "delete");
+
+        expect(result.shiftsToPersist).toEqual([confirmed[1]]);
+        expect(result.shiftsAfterDelete).toEqual([working[1], working[2]]);
+        expect(result.hasRemainingChanges).toBe(true);
+    });
+
+    it("clears dirty state when deleting the only working change", () => {
+        const confirmed = [
+            { id: "delete", employeeId: "a", date: "2026-11-03", start: "10:30", end: "15:30" },
+            { id: "keep", employeeId: "b", date: "2026-11-10", start: "10:30", end: "15:30" },
+        ];
+
+        const result = createShiftDeleteTransaction(confirmed, confirmed, "delete");
+
+        expect(result.shiftsToPersist).toEqual([confirmed[1]]);
+        expect(result.shiftsAfterDelete).toEqual([confirmed[1]]);
+        expect(result.hasRemainingChanges).toBe(false);
+    });
+
     it("derives dirty state independently for each week", () => {
         const confirmed = [
             { id: "first", employeeId: "a", date: "2026-11-03", start: "10:30", end: "15:30" },

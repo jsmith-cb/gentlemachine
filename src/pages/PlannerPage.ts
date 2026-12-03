@@ -143,6 +143,20 @@ export function createWeekDiscardTransaction(
     };
 }
 
+export function createShiftDeleteTransaction(
+    confirmed: readonly Shift[],
+    working: readonly Shift[],
+    shiftId: string,
+): { shiftsToPersist: Shift[]; shiftsAfterDelete: Shift[]; hasRemainingChanges: boolean } {
+    const shiftsToPersist = confirmed.filter(({ id }) => id !== shiftId);
+    const shiftsAfterDelete = working.filter(({ id }) => id !== shiftId);
+    return {
+        shiftsToPersist,
+        shiftsAfterDelete,
+        hasRemainingChanges: !shiftCollectionsMatch(shiftsAfterDelete, shiftsToPersist),
+    };
+}
+
 export function renderPlannerPage(
     container: HTMLElement,
     applicationStore: CrewApplicationStore,
@@ -429,12 +443,12 @@ export function renderPlannerPage(
         dialog.querySelector<HTMLButtonElement>("[data-confirm-delete-shift]")?.addEventListener("click", async () => {
             const shiftId = pendingDeleteShiftId;
             if (!shiftId) return;
-            const shifts = state.shifts.filter(({ id }) => id !== shiftId);
+            const deletion = createShiftDeleteTransaction(confirmedShifts, state.shifts, shiftId);
             try {
-                await applicationStore.replaceShifts(shifts);
-                state = { ...state, shifts };
-                confirmedShifts = [...shifts];
-                builderDirty = false;
+                await applicationStore.replaceShifts(deletion.shiftsToPersist);
+                state = { ...state, shifts: deletion.shiftsAfterDelete };
+                confirmedShifts = [...deletion.shiftsToPersist];
+                builderDirty = deletion.hasRemainingChanges;
                 calendarSelection = null;
                 pendingDeleteShiftId = null;
                 pendingDeleteError = null;
