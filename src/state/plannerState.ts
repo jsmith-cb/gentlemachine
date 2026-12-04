@@ -1,5 +1,6 @@
 import { DEFAULT_STORE_HOURS } from "../services/storeHoursService";
 import { DEFAULT_SOFT_RULE_SETTINGS } from "../services/softRulesService";
+import { DEFAULT_MINIMUM_AUTOMATED_SHIFT_MINUTES } from "../services/automationSettingsService";
 
 import type {
     BreakRule,
@@ -122,6 +123,7 @@ export function createInitialPlannerState(
     providedStoreHours: StoreHours = DEFAULT_STORE_HOURS,
     providedSoftRules: SoftRuleSettings = DEFAULT_SOFT_RULE_SETTINGS,
     providedSicknesses: SicknessPeriod[] = [],
+    minimumAutomatedShiftMinutes = DEFAULT_MINIMUM_AUTOMATED_SHIFT_MINUTES,
 ): PlannerState {
     const now = new Date();
 
@@ -130,6 +132,7 @@ export function createInitialPlannerState(
         selectedMonth: now.getMonth() + 1,
         storeHours: providedStoreHours,
         softRules: providedSoftRules,
+        minimumAutomatedShiftMinutes,
         employees: providedEmployees ?? EMPLOYEES,
         shifts: providedShifts ?? [],
         vacations: providedVacations ?? [],

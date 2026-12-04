@@ -31,6 +31,7 @@ function createLoadClient(settings: unknown = {
     business_id: BUSINESS_ID,
     store_hours: DEFAULT_STORE_HOURS,
     soft_rules: DEFAULT_SOFT_RULE_SETTINGS,
+    minimum_automated_shift_minutes: 120,
 }) {
     const queries = new Map<string, FakeQuery>();
     const values: Record<string, unknown> = {

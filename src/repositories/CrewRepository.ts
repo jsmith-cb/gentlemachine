@@ -15,6 +15,7 @@ export interface CrewWorkspaceIdentity {
 export interface CrewBusinessSettings {
     readonly storeHours: StoreHours;
     readonly softRules: SoftRuleSettings;
+    readonly minimumAutomatedShiftMinutes: number;
 }
 
 export interface CrewWorkspaceData {

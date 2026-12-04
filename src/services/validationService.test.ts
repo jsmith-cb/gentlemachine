@@ -112,6 +112,22 @@ describe("standard shift duration validation", () => {
             message: "Shift cannot exceed 8 hours.",
         }));
     });
+
+    it("allows manually created and resized shifts below the automated minimum", () => {
+        const state = createInitialPlannerState();
+        state.minimumAutomatedShiftMinutes = 4 * 60;
+        const short = {
+            id: "manual-short", employeeId: "a", date: "2026-09-07",
+            start: "10:30", end: "11:30",
+        };
+
+        expect(validateShift(state, short).some(({ severity }) => severity === "error")).toBe(false);
+        state.shifts = [{ ...short, end: "15:30" }];
+        expect(validateShift(state, short).some(({ severity }) => severity === "error")).toBe(false);
+        expect(validatePlannerState({ ...state, shifts: [short] }).some(({ severity, date }) =>
+            severity === "error" && date === short.date,
+        )).toBe(false);
+    });
 });
 
 describe("employee maximum paid hours per day", () => {

@@ -2,6 +2,7 @@ import { hasValidAvailabilityHours, isValidTime } from "../services/availability
 import { isValidMaximumPaidMinutesPerDayOverride } from "../services/shiftRules";
 import { isValidSoftRuleSettings } from "../services/softRulesService";
 import { isValidStoreHours } from "../services/storeHoursService";
+import { isValidMinimumAutomatedShiftMinutes } from "../services/automationSettingsService";
 import type {
     Employee,
     EmployeeAvailability,
@@ -53,6 +54,9 @@ export function mapCanonicalWorkspaceRows(
     if (!isValidSoftRuleSettings(settings.soft_rules)) {
         fail("business_settings.soft_rules is not valid Soft Rules data");
     }
+    if (!isValidMinimumAutomatedShiftMinutes(settings.minimum_automated_shift_minutes)) {
+        fail("business_settings.minimum_automated_shift_minutes is invalid");
+    }
 
     return {
         workspace,
@@ -63,6 +67,7 @@ export function mapCanonicalWorkspaceRows(
         settings: {
             storeHours: structuredClone(settings.store_hours),
             softRules: structuredClone(settings.soft_rules),
+            minimumAutomatedShiftMinutes: settings.minimum_automated_shift_minutes,
         },
     };
 }

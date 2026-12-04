@@ -10,6 +10,12 @@ import {
 } from "../components/UnsavedChanges";
 import type { PageChangeGuard } from "../components/UnsavedChanges";
 import type { CrewApplicationStore } from "../state/CrewApplicationStore";
+import {
+    isValidMinimumAutomatedShiftMinutes,
+    MAXIMUM_AUTOMATED_SHIFT_MINUTES,
+    MINIMUM_AUTOMATED_SHIFT_MINUTES,
+    AUTOMATED_SHIFT_INCREMENT_MINUTES,
+} from "../services/automationSettingsService";
 
 const DAYS: Array<{ dayOfWeek: Weekday; label: string }> = [
     { dayOfWeek: 1, label: "Monday" },
@@ -38,8 +44,10 @@ export function renderSettingsPage(
     const canonical = applicationStore.getReadyData();
     let storeHours = cloneStoreHours(canonical.settings.storeHours);
     let softRules = structuredClone(canonical.settings.softRules);
+    let minimumAutomatedShiftMinutes = canonical.settings.minimumAutomatedShiftMinutes;
     let storeHoursBaseline = "";
     let softRulesBaseline = "";
+    let automationBaseline = "";
 
     function render(): void {
         container.innerHTML = `
@@ -118,13 +126,42 @@ export function renderSettingsPage(
                         <button class="primary-button" type="submit">Save Soft Rules</button>
                     </div>
                 </form>
+
+                <form class="store-hours-settings" id="automation-settings-form">
+                    <div class="settings-section-heading">
+                        <div>
+                            <h3>Scheduling Automation</h3>
+                            <p>Control the shifts Crew may create or recommend automatically.</p>
+                        </div>
+                    </div>
+                    <label class="soft-rule-option">
+                        <span>
+                            <strong>Minimum automated shift duration</strong>
+                            <small>This applies to generated and automatically recommended shifts. Managers may still enter shorter shifts manually.</small>
+                        </span>
+                        <select class="automation-duration-select" name="minimumAutomatedShiftMinutes" required>
+                            ${Array.from(
+                                { length: (MAXIMUM_AUTOMATED_SHIFT_MINUTES - MINIMUM_AUTOMATED_SHIFT_MINUTES) /
+                                    AUTOMATED_SHIFT_INCREMENT_MINUTES + 1 },
+                                (_, index) => MINIMUM_AUTOMATED_SHIFT_MINUTES +
+                                    index * AUTOMATED_SHIFT_INCREMENT_MINUTES,
+                            ).map((minutes) => `<option value="${minutes}" ${minutes === minimumAutomatedShiftMinutes ? "selected" : ""}>${formatDuration(minutes)}</option>`).join("")}
+                        </select>
+                    </label>
+                    <div class="settings-actions">
+                        <p class="settings-feedback" role="status"></p>
+                        <button class="primary-button" type="submit">Save Scheduling Automation</button>
+                    </div>
+                </form>
             </section>
         `;
 
         const form = container.querySelector<HTMLFormElement>("#store-hours-form");
         const softRulesForm = container.querySelector<HTMLFormElement>("#soft-rules-form");
+        const automationForm = container.querySelector<HTMLFormElement>("#automation-settings-form");
         if (!storeHoursBaseline) storeHoursBaseline = formValueSignature(form);
         if (!softRulesBaseline) softRulesBaseline = formValueSignature(softRulesForm);
+        if (!automationBaseline) automationBaseline = formValueSignature(automationForm);
         form?.querySelectorAll<HTMLInputElement>('input[type="checkbox"]').forEach((toggle) => {
             toggle.addEventListener("change", () => {
                 const fieldset = toggle.closest<HTMLElement>("[data-store-day]");
@@ -165,6 +202,7 @@ export function renderSettingsPage(
                 await applicationStore.saveBusinessSettings({
                     storeHours: candidate,
                     softRules,
+                    minimumAutomatedShiftMinutes,
                 });
                 storeHours = cloneStoreHours(candidate);
                 storeHoursBaseline = formValueSignature(form);
@@ -193,6 +231,7 @@ export function renderSettingsPage(
                     await applicationStore.saveBusinessSettings({
                         storeHours,
                         softRules: candidate,
+                        minimumAutomatedShiftMinutes,
                     });
                     softRules = structuredClone(candidate);
                     softRulesBaseline = formValueSignature(form);
@@ -204,13 +243,44 @@ export function renderSettingsPage(
                 }
             },
         );
+
+        automationForm?.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            const form = event.currentTarget as HTMLFormElement;
+            const candidate = Number(new FormData(form).get("minimumAutomatedShiftMinutes"));
+            const feedback = form.querySelector<HTMLElement>(".settings-feedback");
+            if (!isValidMinimumAutomatedShiftMinutes(candidate)) {
+                if (feedback) feedback.textContent = "Choose a duration from 30 minutes to 8 hours in 30-minute steps.";
+                return;
+            }
+            const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+            if (submit) submit.disabled = true;
+            if (feedback) feedback.textContent = "Saving Scheduling Automation…";
+            try {
+                await applicationStore.saveBusinessSettings({
+                    storeHours,
+                    softRules,
+                    minimumAutomatedShiftMinutes: candidate,
+                });
+                minimumAutomatedShiftMinutes = candidate;
+                automationBaseline = formValueSignature(form);
+                if (feedback) feedback.textContent = "Scheduling Automation saved.";
+            } catch (error) {
+                if (feedback) feedback.textContent = persistenceMessage(
+                    error, "Scheduling Automation could not be saved.",
+                );
+            } finally {
+                if (submit) submit.disabled = false;
+            }
+        });
     }
 
     render();
 
     const hasUnsavedChanges = (): boolean =>
         formValueSignature(container.querySelector<HTMLFormElement>("#store-hours-form")) !== storeHoursBaseline ||
-        formValueSignature(container.querySelector<HTMLFormElement>("#soft-rules-form")) !== softRulesBaseline;
+        formValueSignature(container.querySelector<HTMLFormElement>("#soft-rules-form")) !== softRulesBaseline ||
+        formValueSignature(container.querySelector<HTMLFormElement>("#automation-settings-form")) !== automationBaseline;
 
     return {
         hasUnsavedChanges,
@@ -218,6 +288,13 @@ export function renderSettingsPage(
             ? confirmDiscardUnsavedChanges("Settings", trigger)
             : Promise.resolve(true),
     };
+}
+
+function formatDuration(minutes: number): string {
+    const hours = Math.floor(minutes / 60);
+    const remainder = minutes % 60;
+    if (hours === 0) return `${remainder} minutes`;
+    return remainder === 0 ? `${hours} hour${hours === 1 ? "" : "s"}` : `${hours}h ${remainder}m`;
 }
 
 function persistenceMessage(error: unknown, fallback: string): string {

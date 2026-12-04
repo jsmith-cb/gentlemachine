@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 
-select plan(55);
+select plan(60);
 
 select has_table('public', 'businesses', 'businesses exists');
 select has_table('public', 'business_memberships', 'business_memberships exists');
@@ -11,6 +11,10 @@ select has_table('public', 'employees', 'employees exists');
 select has_table('public', 'shifts', 'shifts exists');
 select has_table('public', 'vacations', 'vacations exists');
 select has_table('public', 'business_settings', 'business_settings exists');
+select has_column(
+    'public', 'business_settings', 'minimum_automated_shift_minutes',
+    'business settings has a canonical minimum automated shift duration'
+);
 select has_table('public', 'employee_access', 'employee_access exists');
 select has_index(
     'public',
@@ -189,6 +193,26 @@ select is((select count(*) from public.employees), 2::bigint, 'manager A reads o
 select is((select count(*) from public.shifts), 2::bigint, 'manager A reads only Business A shifts');
 select is((select count(*) from public.vacations), 1::bigint, 'manager A reads only Business A vacations');
 select is((select count(*) from public.business_settings), 1::bigint, 'manager A reads only Business A settings');
+select is(
+    (select minimum_automated_shift_minutes from public.business_settings),
+    120,
+    'existing and newly inserted settings receive the 120-minute default'
+);
+select lives_ok(
+    $$ update public.business_settings set minimum_automated_shift_minutes = 240 $$,
+    'manager may update the canonical minimum automated shift duration'
+);
+select is(
+    (select minimum_automated_shift_minutes from public.business_settings),
+    240,
+    'updated minimum automated shift duration is retrievable'
+);
+select throws_ok(
+    $$ update public.business_settings set minimum_automated_shift_minutes = 45 $$,
+    '23514',
+    null,
+    'minimum automated shift duration must use 30-minute increments within its range'
+);
 
 select throws_ok(
     $$

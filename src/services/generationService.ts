@@ -21,6 +21,7 @@ import {
     DEFAULT_SOFT_RULE_SETTINGS,
     getApplicableWeekends,
 } from "./softRulesService";
+import { DEFAULT_MINIMUM_AUTOMATED_SHIFT_MINUTES } from "./automationSettingsService";
 import {
     exceedsMaximumStandardShift,
     getEmployeePaidMinutesForDate,
@@ -45,7 +46,6 @@ export interface GenerationResult {
 
 export type GenerationFlexibility = "hour-constrained" | "day-constrained" | "general";
 
-export const MINIMUM_GENERATED_FINAL_SHIFT_PAID_MINUTES = 2 * 60;
 const GENERATION_SLOT_MINUTES = 30;
 
 function maxTime(a: string, b: string): string {
@@ -275,19 +275,20 @@ function bestShiftForEmployee(
     gaps: Array<{ start: string; end: string }>,
     remainingWeeklyMinutes: number,
     remainingUsableDates: number,
+    minimumAutomatedShiftMinutes: number,
 ): ShiftCandidate | null {
     if (remainingUsableDates === 0 ||
-        remainingWeeklyMinutes < MINIMUM_GENERATED_FINAL_SHIFT_PAID_MINUTES) return null;
+        remainingWeeklyMinutes < minimumAutomatedShiftMinutes) return null;
 
     const window = legalWindow(employee, storeHours, date);
     if (!window) return null;
     const windowStart = roundUpToSlot(timeToMinutes(window.start));
     const windowEnd = roundDownToSlot(timeToMinutes(window.end));
-    if (windowEnd - windowStart < MINIMUM_GENERATED_FINAL_SHIFT_PAID_MINUTES) return null;
+    if (windowEnd - windowStart < minimumAutomatedShiftMinutes) return null;
 
     const plannedSlots = Math.min(
         remainingUsableDates,
-        Math.floor(remainingWeeklyMinutes / MINIMUM_GENERATED_FINAL_SHIFT_PAID_MINUTES),
+        Math.floor(remainingWeeklyMinutes / minimumAutomatedShiftMinutes),
     );
     if (plannedSlots === 0) return null;
 
@@ -307,7 +308,7 @@ function bestShiftForEmployee(
 
     for (let start = windowStart; start < windowEnd; start += GENERATION_SLOT_MINUTES) {
         for (
-            let end = start + MINIMUM_GENERATED_FINAL_SHIFT_PAID_MINUTES;
+            let end = start + minimumAutomatedShiftMinutes;
             end <= Math.min(windowEnd, start + MAXIMUM_STANDARD_SHIFT_MINUTES);
             end += GENERATION_SLOT_MINUTES
         ) {
@@ -361,11 +362,12 @@ function extendShiftForSmallCoverageGap(
     month: number,
     monthlyTargets: Map<string, number>,
     gaps: Array<{ start: string; end: string }>,
+    minimumAutomatedShiftMinutes: number,
 ): boolean {
     for (const gap of gaps) {
         const gapStart = timeToMinutes(gap.start);
         const gapEnd = timeToMinutes(gap.end);
-        if (gapEnd - gapStart >= MINIMUM_GENERATED_FINAL_SHIFT_PAID_MINUTES) continue;
+        if (gapEnd - gapStart >= minimumAutomatedShiftMinutes) continue;
 
         const candidates = generated.flatMap((shift, index) => {
             if (shift.date !== date ||
@@ -479,6 +481,7 @@ function coverageGaps(
         selectedMonth: month,
         storeHours,
         softRules: DEFAULT_SOFT_RULE_SETTINGS,
+        minimumAutomatedShiftMinutes: DEFAULT_MINIMUM_AUTOMATED_SHIFT_MINUTES,
         employees,
         shifts,
         vacations,
@@ -592,6 +595,7 @@ function fulfillWeeklyTargets(
     month: number,
     monthlyTargets: Map<string, number>,
     protectedDates: Map<string, Set<string>>,
+    minimumAutomatedShiftMinutes: number,
 ): void {
     const ordered = [...active].sort((left, right) => {
         const flexibility = FLEXIBILITY_RANK[classifyGenerationFlexibility(left, storeHours)] -
@@ -629,7 +633,7 @@ function fulfillWeeklyTargets(
                 employee, storeHours, generated, existingShifts, weekStart, remaining,
             )) continue;
 
-            if (remaining < MINIMUM_GENERATED_FINAL_SHIFT_PAID_MINUTES) break;
+            if (remaining < minimumAutomatedShiftMinutes) break;
 
             const daysWorked = new Set(employeeWeek.map((shift) => shift.date)).size;
             if (daysWorked >= employee.maxDaysPerWeek) break;
@@ -653,6 +657,7 @@ function fulfillWeeklyTargets(
                     remainingEmployeePaidMinutesForDate(employee, allShifts, date),
                 ),
                 Math.min(availableDates.length, employee.maxDaysPerWeek - daysWorked),
+                minimumAutomatedShiftMinutes,
             );
             if (!candidate) break;
             generated.push({ ...candidate.shift, id: nextShiftId(
@@ -671,6 +676,7 @@ export function generateShifts(
     existingShifts: readonly Shift[],
     softRules: SoftRuleSettings = DEFAULT_SOFT_RULE_SETTINGS,
     sicknesses: readonly SicknessPeriod[] = [],
+    minimumAutomatedShiftMinutes = DEFAULT_MINIMUM_AUTOMATED_SHIFT_MINUTES,
 ): GenerationResult {
     resetShiftIdCounter();
 
@@ -720,6 +726,7 @@ export function generateShifts(
                     month,
                     monthlyTargets,
                     gaps,
+                    minimumAutomatedShiftMinutes,
                 )) continue;
 
                 const candidates = active.flatMap((employee): ShiftCandidate[] => {
@@ -756,6 +763,7 @@ export function generateShifts(
                         gaps,
                         remaining,
                         remainingDates,
+                        minimumAutomatedShiftMinutes,
                     );
                     return candidate ? [{
                         ...candidate,
@@ -787,6 +795,7 @@ export function generateShifts(
             month,
             monthlyTargets,
             protectedDates,
+            minimumAutomatedShiftMinutes,
         );
     }
 
@@ -802,6 +811,7 @@ export function generateShiftsForWeek(
     existingShifts: readonly Shift[],
     softRules: SoftRuleSettings = DEFAULT_SOFT_RULE_SETTINGS,
     sicknesses: readonly SicknessPeriod[] = [],
+    minimumAutomatedShiftMinutes = DEFAULT_MINIMUM_AUTOMATED_SHIFT_MINUTES,
 ): GenerationResult {
     resetShiftIdCounter();
     const active = activeEmployees(employees);
@@ -843,6 +853,7 @@ export function generateShiftsForWeek(
             if (extendShiftForSmallCoverageGap(
                 active, blockedPeriods, storeHours, generated, existingShifts, date, weekStart,
                 weeklyTargets, contextYear, contextMonth, monthlyTargets, gaps,
+                minimumAutomatedShiftMinutes,
             )) continue;
 
             const candidates = active.flatMap((employee): ShiftCandidate[] => {
@@ -867,6 +878,7 @@ export function generateShiftsForWeek(
                 );
                 const candidate = bestShiftForEmployee(
                     employee, date, storeHours, gaps, remaining, remainingDates,
+                    minimumAutomatedShiftMinutes,
                 );
                 return candidate ? [{
                     ...candidate,
@@ -886,6 +898,7 @@ export function generateShiftsForWeek(
     fulfillWeeklyTargets(
         active, blockedPeriods, storeHours, generated, existingShifts, dates, weekStart,
         weeklyTargets, contextYear, contextMonth, monthlyTargets, protectedDates,
+        minimumAutomatedShiftMinutes,
     );
     return { shifts: generated };
 }

@@ -220,15 +220,7 @@ function renderRoster(
                     : `${formatMinutes(balance.remainingMinutes)} remaining`;
             const next = balance.suggestedShiftMinutes > 0
                 ? `Next ${formatMinutes(balance.suggestedShiftMinutes)}`
-                : balance.remainingMinutes > 0
-                    ? "No remaining capacity"
-                    : balance.overMinutes > 0
-                        ? balance.optionalShiftMinutes > 0
-                            ? `Next ${formatMinutes(balance.optionalShiftMinutes)} optional overtime`
-                            : "No remaining capacity"
-                        : balance.optionalShiftMinutes > 0
-                            ? `Next ${formatMinutes(balance.optionalShiftMinutes)} optional`
-                            : "No remaining capacity";
+                : balance.automationUnavailableReason ?? "No automatic shift recommendation";
             const balanceClass = balance.overMinutes > 0
                 ? " weekly-roster-balance--over"
                 : balance.remainingMinutes > 0

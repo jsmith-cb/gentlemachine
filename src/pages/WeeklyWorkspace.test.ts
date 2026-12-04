@@ -202,7 +202,7 @@ describe("Weekly workspace", () => {
 
         const html = renderWeeklyWorkspace(state, "2026-11-02");
 
-        expect(html).toContain("No remaining capacity");
+        expect(html).toContain("Contractual target reached. Use Day Planning to schedule explicit overtime.");
         expect(html).not.toContain("optional overtime");
     });
 });

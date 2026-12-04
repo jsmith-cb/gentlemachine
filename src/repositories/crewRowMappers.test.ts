@@ -43,6 +43,7 @@ function canonicalRows() {
             business_id: BUSINESS_ID,
             store_hours: DEFAULT_STORE_HOURS,
             soft_rules: DEFAULT_SOFT_RULE_SETTINGS,
+            minimum_automated_shift_minutes: 120,
         },
     };
 }
@@ -68,6 +69,7 @@ describe("canonical Crew row mapping", () => {
             settings: {
                 storeHours: DEFAULT_STORE_HOURS,
                 softRules: DEFAULT_SOFT_RULE_SETTINGS,
+                minimumAutomatedShiftMinutes: 120,
             },
         });
     });
@@ -78,6 +80,14 @@ describe("canonical Crew row mapping", () => {
 
         expect(() => mapCanonicalWorkspaceRows(BUSINESS_ID, rows))
             .toThrow("Canonical Crew data is invalid: employees[0].availability.days is invalid");
+    });
+
+    it("rejects a missing or invalid automated shift minimum instead of inventing a fallback", () => {
+        const rows = canonicalRows();
+        rows.settings.minimum_automated_shift_minutes = 45;
+
+        expect(() => mapCanonicalWorkspaceRows(BUSINESS_ID, rows))
+            .toThrow("business_settings.minimum_automated_shift_minutes is invalid");
     });
 
     it("rejects rows outside the authorized business", () => {

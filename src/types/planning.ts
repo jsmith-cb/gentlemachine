@@ -71,6 +71,8 @@ export interface PlannerState {
     selectedMonth: number;
     storeHours: StoreHours;
     softRules: SoftRuleSettings;
+    /** Business minimum for generated and automatically recommended shifts; never a validity rule. */
+    minimumAutomatedShiftMinutes: number;
     employees: Employee[];
     shifts: Shift[];
     vacations: VacationPeriod[];

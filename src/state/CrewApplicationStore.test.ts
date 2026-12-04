@@ -18,6 +18,7 @@ const WORKSPACE: CrewWorkspaceData = {
     settings: {
         storeHours: DEFAULT_STORE_HOURS,
         softRules: DEFAULT_SOFT_RULE_SETTINGS,
+        minimumAutomatedShiftMinutes: 120,
     },
 };
 
@@ -116,6 +117,7 @@ describe("CrewApplicationStore", () => {
         const settings: CrewBusinessSettings = {
             storeHours: DEFAULT_STORE_HOURS,
             softRules: { oneWeekendOffPerMonth: true },
+            minimumAutomatedShiftMinutes: 240,
         };
 
         await store.saveEmployee(employee);

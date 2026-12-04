@@ -3,6 +3,7 @@ import {
     classifyGenerationFlexibility,
     findContractExtensionCandidate,
     generateShifts,
+    generateShiftsForWeek,
     orderEmployeesForGeneration,
 } from "./generationService";
 import {
@@ -544,9 +545,62 @@ describe("generateShifts", () => {
             expect(result.shifts.every((shift) =>
                 timeToMinutes(shift.start) % 30 === 0 &&
                 timeToMinutes(shift.end) % 30 === 0 &&
-                getPaidShiftMinutes(shift) >= 120,
+                getShiftDurationMinutes(shift) >= 120,
             )).toBe(true);
         });
+
+        it("uses the configured full scheduled-duration minimum", () => {
+            const employee = makeEmployee({
+                weeklyTargetMinutes: 4 * 60,
+                maxDaysPerWeek: 5,
+                availability: { days: [1, 2, 3, 4, 5], earliestStart: "10:00", latestEnd: "18:00" },
+            });
+
+            const result = generateShifts(
+                [employee], [], STORE_HOURS, 2026, 3, [], undefined, [], 4 * 60,
+            );
+
+            expect(result.shifts.length).toBeGreaterThan(0);
+            expect(result.shifts.every((shift) => getShiftDurationMinutes(shift) >= 4 * 60))
+                .toBe(true);
+        });
+
+        it("leaves a sub-minimum remaining target or contiguous window unscheduled", () => {
+            const belowTarget = makeEmployee({
+                weeklyTargetMinutes: 3 * 60,
+                availability: { days: [1, 2, 3, 4, 5], earliestStart: "10:00", latestEnd: "18:00" },
+            });
+            const shortWindow = makeEmployee({
+                id: "short-window",
+                weeklyTargetMinutes: 8 * 60,
+                availability: { days: [1, 2, 3, 4, 5], earliestStart: "10:00", latestEnd: "13:00" },
+            });
+
+            expect(generateShifts(
+                [belowTarget], [], STORE_HOURS, 2026, 3, [], undefined, [], 4 * 60,
+            ).shifts).toEqual([]);
+            expect(generateShifts(
+                [shortWindow], [], STORE_HOURS, 2026, 3, [], undefined, [], 4 * 60,
+            ).shifts).toEqual([]);
+        });
+
+        it.each(["2026-11-30", "2026-12-28"])(
+            "applies the same minimum across the boundary week starting %s",
+            (weekStart) => {
+                const employee = makeEmployee({
+                    weeklyTargetMinutes: 8 * 60,
+                    maxDaysPerWeek: 5,
+                    availability: { days: [1, 2, 3, 4, 5, 6], earliestStart: "10:00", latestEnd: "18:00" },
+                });
+                const result = generateShiftsForWeek(
+                    [employee], [], STORE_HOURS, weekStart, [], undefined, [], 4 * 60,
+                );
+
+                expect(result.shifts.length).toBeGreaterThan(0);
+                expect(result.shifts.every((shift) => getShiftDurationMinutes(shift) >= 4 * 60))
+                    .toBe(true);
+            },
+        );
     });
 
     describe("generated weekly target ceiling", () => {
@@ -769,6 +823,33 @@ describe("generateShifts", () => {
     });
 
     describe("post-coverage contract fulfillment", () => {
+        it("extends an existing generated shift when the remaining target is below the creation minimum", () => {
+            const configured = storeHours("10:00", "16:00");
+            const constrained = makeEmployee({
+                id: "opening",
+                employeeNumber: "opening",
+                weeklyTargetMinutes: 2 * 60,
+                maxDaysPerWeek: 1,
+                availability: { days: [1], earliestStart: "10:00", latestEnd: "12:00" },
+            });
+            const employee = makeEmployee({
+                id: "extend",
+                employeeNumber: "extend",
+                weeklyTargetMinutes: 5 * 60 + 30,
+                maxDaysPerWeek: 1,
+                availability: { days: [1], earliestStart: "10:00", latestEnd: "16:00" },
+            });
+
+            const result = generateShiftsForWeek(
+                [constrained, employee], [], configured, "2026-03-02", [], undefined, [], 4 * 60,
+            );
+            const extended = result.shifts.find(({ employeeId }) => employeeId === employee.id);
+
+            expect(extended).toMatchObject({ start: "10:00", end: "16:00" });
+            expect(getShiftDurationMinutes(extended!)).toBe(6 * 60);
+            expect(getPaidShiftMinutes(extended!)).toBe(employee.weeklyTargetMinutes);
+        });
+
         it("extends an existing shift for a 30-minute remaining target", () => {
             const employee = makeEmployee();
             const shift = {
