@@ -1,6 +1,5 @@
 import { BREAK_RULES } from "../state/plannerState";
 import { overlapsVacation } from "./vacationService";
-import { getOpenOperatingDays } from "./storeHoursService";
 
 import type {
     EmployeeMonthSummary,
@@ -282,10 +281,9 @@ export function getEmployeeWeekSummaries(
     state: PlannerState,
 ): EmployeeWeekSummary[] {
     const weekStarts =
-        getWeekStartsForMonth(
+        getCalendarWeekStartsForMonth(
             state.selectedYear,
             state.selectedMonth,
-            getOpenOperatingDays(state.storeHours),
         );
 
     const summaries:
@@ -295,7 +293,7 @@ export function getEmployeeWeekSummaries(
         const weekEnd =
             addDaysToDateKey(
                 weekStart,
-                5,
+                6,
             );
 
         const weekShifts =
@@ -363,6 +361,34 @@ export function getEmployeeWeekSummaries(
     return summaries;
 }
 
+/**
+ * Returns every Monday-starting calendar week that intersects the month.
+ * Calendar display and weekly summaries use this Store-Hours-independent range.
+ */
+export function getCalendarWeekStartsForMonth(
+    year: number,
+    month: number,
+): string[] {
+    const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    const firstWeekStart = getWeekStartDate(createDateKey(year, month, 1));
+    const finalWeekStart = getWeekStartDate(createDateKey(year, month, daysInMonth));
+    const weekStarts: string[] = [];
+
+    for (
+        let weekStart = firstWeekStart;
+        weekStart <= finalWeekStart;
+        weekStart = addDaysToDateKey(weekStart, 7)
+    ) {
+        weekStarts.push(weekStart);
+    }
+
+    return weekStarts;
+}
+
+/**
+ * Selects generation weeks from operating dates inside the month.
+ * Keep this separate from calendar week enumeration so generator behavior remains unchanged.
+ */
 export function getWeekStartsForMonth(
     year: number,
     month: number,

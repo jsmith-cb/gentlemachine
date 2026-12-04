@@ -11,7 +11,7 @@ import {
     getOpenOperatingDays,
     getOperatingHoursForDate,
 } from "../services/storeHoursService";
-import { getWeekStartDate } from "../services/hoursService";
+import { getCalendarWeekStartsForMonth, getWeekStartDate } from "../services/hoursService";
 import { renderWeeklyWorkspace } from "./WeeklyWorkspace";
 import { renderEmployeeWeekDrawer } from "./EmployeeWeekDrawer";
 import { isSchedulePersistenceBlockingIssue } from "../services/validationService";
@@ -278,29 +278,8 @@ function renderCalendarDays(
     canDeleteShift: boolean,
 ): string {
     const openDays = getOpenOperatingDays(state.storeHours);
-    const daysInMonth = new Date(
-        state.selectedYear,
-        state.selectedMonth,
-        0,
-    ).getDate();
-    const openDates: number[] = [];
-
-    for (let day = 1; day <= daysInMonth; day += 1) {
-        const date = new Date(
-            state.selectedYear,
-            state.selectedMonth - 1,
-            day,
-        );
-        if (getOperatingHoursForDate(state.storeHours, dateKeyFromLocalDate(date))) {
-            openDates.push(day);
-        }
-    }
-
-    if (openDates.length === 0) return "";
-    const monthPrefix = `${state.selectedYear}-${String(state.selectedMonth).padStart(2, "0")}-`;
-    const weekStarts = [...new Set(openDates.map((day) => getWeekStartDate(
-        `${monthPrefix}${String(day).padStart(2, "0")}`,
-    )))].sort();
+    if (openDays.length === 0) return "";
+    const weekStarts = getCalendarWeekStartsForMonth(state.selectedYear, state.selectedMonth);
 
     return weekStarts.map((weekStart) => {
         const activeEmployeeIds = new Set(state.employees
@@ -312,10 +291,10 @@ function renderCalendarDays(
             ${renderCalendarWeekHeader(weekStart, summaries, selection)}
             ${openDays.map((weekday) => {
                 const date = dateForWeekday(weekStart, weekday);
-                if (!date.startsWith(monthPrefix) || !getOperatingHoursForDate(state.storeHours, date)) {
+                if (!getOperatingHoursForDate(state.storeHours, date)) {
                     return `<div class="calendar-day calendar-day--placeholder" aria-hidden="true"></div>`;
                 }
-                return renderCalendarDay(state, Number(date.slice(-2)), editorMode,
+                return renderCalendarDay(state, date, editorMode,
                     scheduleIssues, selection, canDeleteShift);
             }).join("")}
         `;
@@ -357,23 +336,17 @@ function renderCalendarWeekHeader(
         </div>`;
 }
 
-function dateKeyFromLocalDate(date: Date): string {
-    return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"),
-        String(date.getDate()).padStart(2, "0")].join("-");
-}
-
 function renderCalendarDay(
     state: PlannerState,
-    day: number,
+    dateKey: string,
     editorMode: PlannerEditorMode | null,
     scheduleIssues:ValidationIssue[],
     selection: CalendarSelection,
     canDeleteShift: boolean,
 ): string {
-    const dateKey = createDateKey(
-        state.selectedYear,
-        state.selectedMonth,
-        day,
+    const day = Number(dateKey.slice(-2));
+    const outsideSelectedMonth = !dateKey.startsWith(
+        `${state.selectedYear}-${String(state.selectedMonth).padStart(2, "0")}-`,
     );
     const shifts = state.shifts
         .filter((shift) => shift.date === dateKey)
@@ -389,13 +362,15 @@ function renderCalendarDay(
     const dayError=scheduleIssues.some(i=>i.severity==="error"&&i.date===dateKey);
     const daySelected = selection?.type === "day" && selection.date === dateKey;
     return `
-        <article class="calendar-day${selectedClass}${dayError?" calendar-day--error":""}${daySelected ? " calendar-day--context-selected" : ""}">
+        <article class="calendar-day${outsideSelectedMonth ? " calendar-day--outside-month" : ""}${selectedClass}${dayError?" calendar-day--error":""}${daySelected ? " calendar-day--context-selected" : ""}"
+            data-calendar-date="${dateKey}">
             <div class="calendar-day-header">
             <button class="calendar-day-select" data-add-date="${dateKey}" type="button"
                 aria-label="Edit schedule for ${formatShortDate(dateKey)}">
                 <span class="calendar-day-number">
                     ${day}
                 </span>
+                ${outsideSelectedMonth ? `<span class="calendar-day-month">${formatShortMonth(dateKey)}</span>` : ""}
             </button>
             <button class="day-more-button" data-select-day="${dateKey}" type="button" aria-label="Day actions">•••</button>
             </div>
@@ -544,22 +519,16 @@ function getEditorDate(
     return editorMode.date;
 }
 
-function createDateKey(
-    year: number,
-    month: number,
-    day: number,
-): string {
-    return [
-        year,
-        String(month).padStart(2, "0"),
-        String(day).padStart(2, "0"),
-    ].join("-");
-}
-
 function formatShortDate(date: string): string {
     const [year, month, day] = date.split("-").map(Number);
     return new Intl.DateTimeFormat("en", {
         month: "short",
         day: "numeric",
     }).format(new Date(year, month - 1, day));
+}
+
+function formatShortMonth(date: string): string {
+    const [year, month, day] = date.split("-").map(Number);
+    return new Intl.DateTimeFormat("en", { month: "short" })
+        .format(new Date(year, month - 1, day));
 }

@@ -5,6 +5,7 @@ import {
     getAdjustedWeeklyTargetMinutes,
     getEmployeeMonthSummaries,
     getEmployeeWeekSummaries,
+    getCalendarWeekStartsForMonth,
     getMonthlyTargetMinutes,
 } from "./hoursService";
 
@@ -61,5 +62,72 @@ describe("vacation-adjusted targets", () => {
             id: "full-week", employeeId: employee.id,
             startDate: "2026-09-07", endDate: "2026-09-12",
         }], "2026-09-07", "2026-09-12")).toBe(0);
+    });
+});
+
+describe("calendar calculation ranges", () => {
+    it("enumerates every calendar week intersecting a month independently of operating days", () => {
+        expect(getCalendarWeekStartsForMonth(2026, 11)).toEqual([
+            "2026-10-26",
+            "2026-11-02",
+            "2026-11-09",
+            "2026-11-16",
+            "2026-11-23",
+            "2026-11-30",
+        ]);
+        expect(getCalendarWeekStartsForMonth(2027, 1)).toEqual([
+            "2026-12-28",
+            "2027-01-04",
+            "2027-01-11",
+            "2027-01-18",
+            "2027-01-25",
+        ]);
+    });
+
+    it("returns identical boundary-week summaries from either intersecting month", () => {
+        const state = createInitialPlannerState([
+            { id: "october", employeeId: "a", date: "2026-10-27", start: "10:00", end: "15:00" },
+        ]);
+
+        state.selectedYear = 2026;
+        state.selectedMonth = 10;
+        const octoberSummary = getEmployeeWeekSummaries(state).find(({ employeeId, weekStart }) =>
+            employeeId === "a" && weekStart === "2026-10-26");
+
+        state.selectedMonth = 11;
+        const novemberSummary = getEmployeeWeekSummaries(state).find(({ employeeId, weekStart }) =>
+            employeeId === "a" && weekStart === "2026-10-26");
+
+        expect(novemberSummary).toEqual(octoberSummary);
+        expect(novemberSummary?.scheduledMinutes).toBe(5 * 60);
+        expect(novemberSummary?.weekEnd).toBe("2026-11-01");
+    });
+
+    it("keeps monthly totals month-scoped while weekly totals include Monday through Sunday", () => {
+        const shifts = [
+            { id: "nov-30", employeeId: "a", date: "2026-11-30", start: "10:00", end: "18:00" },
+            { id: "dec-1", employeeId: "a", date: "2026-12-01", start: "10:00", end: "15:00" },
+            { id: "dec-2", employeeId: "a", date: "2026-12-02", start: "10:00", end: "15:00" },
+            { id: "dec-3", employeeId: "a", date: "2026-12-03", start: "10:00", end: "15:00" },
+            { id: "dec-4", employeeId: "a", date: "2026-12-04", start: "10:00", end: "15:00" },
+            { id: "dec-5", employeeId: "a", date: "2026-12-05", start: "10:00", end: "15:00" },
+            { id: "dec-6", employeeId: "a", date: "2026-12-06", start: "10:00", end: "12:00" },
+        ];
+        const state = createInitialPlannerState(shifts);
+
+        state.selectedYear = 2026;
+        state.selectedMonth = 11;
+        expect(getEmployeeMonthSummaries(state).find(({ employeeId }) => employeeId === "a")
+            ?.scheduledMinutes).toBe(8 * 60);
+        expect(getEmployeeWeekSummaries(state).find(({ employeeId, weekStart }) =>
+            employeeId === "a" && weekStart === "2026-11-30")?.scheduledMinutes).toBe(35 * 60);
+        expect(getEmployeeWeekSummaries(state).find(({ employeeId, weekStart }) =>
+            employeeId === "a" && weekStart === "2026-11-30")?.weekEnd).toBe("2026-12-06");
+
+        state.selectedMonth = 12;
+        expect(getEmployeeMonthSummaries(state).find(({ employeeId }) => employeeId === "a")
+            ?.scheduledMinutes).toBe(27 * 60);
+        expect(getEmployeeWeekSummaries(state).find(({ employeeId, weekStart }) =>
+            employeeId === "a" && weekStart === "2026-11-30")?.scheduledMinutes).toBe(35 * 60);
     });
 });

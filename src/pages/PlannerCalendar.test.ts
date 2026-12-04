@@ -182,6 +182,70 @@ describe("Planner calendar vacation markers", () => {
         expect(html).toContain("Open week");
     });
 
+    it("shows the same complete cross-month week and shifts from either month", () => {
+        const state = createInitialPlannerState([
+            { id: "november", employeeId: "a", date: "2026-11-30", start: "10:30", end: "18:30" },
+            { id: "december", employeeId: "a", date: "2026-12-01", start: "12:00", end: "17:00" },
+        ]);
+
+        state.selectedYear = 2026;
+        state.selectedMonth = 11;
+        const novemberHtml = renderPlannerCalendar(state, null, []);
+        expect(novemberHtml).toContain('data-calendar-date="2026-11-30"');
+        expect(novemberHtml).toContain('data-calendar-date="2026-12-01"');
+        expect(novemberHtml).toContain('data-add-date="2026-12-01"');
+        expect(novemberHtml).toContain("12:00–17:00");
+        expect(novemberHtml).toContain('class="calendar-day calendar-day--outside-month"');
+
+        state.selectedMonth = 12;
+        const decemberHtml = renderPlannerCalendar(state, null, []);
+        expect(decemberHtml).toContain('data-calendar-date="2026-11-30"');
+        expect(decemberHtml).toContain('data-calendar-date="2026-12-01"');
+        expect(decemberHtml).toContain('data-add-date="2026-11-30"');
+        expect(decemberHtml).toContain("10:30–18:30");
+    });
+
+    it("shows complete weeks across a year boundary", () => {
+        const state = createInitialPlannerState([
+            { id: "december", employeeId: "a", date: "2026-12-28", start: "10:30", end: "15:30" },
+            { id: "january", employeeId: "a", date: "2027-01-01", start: "15:30", end: "20:30" },
+        ]);
+
+        state.selectedYear = 2026;
+        state.selectedMonth = 12;
+        expect(renderPlannerCalendar(state, null, [])).toContain('data-calendar-date="2027-01-01"');
+
+        state.selectedYear = 2027;
+        state.selectedMonth = 1;
+        expect(renderPlannerCalendar(state, null, [])).toContain('data-calendar-date="2026-12-28"');
+    });
+
+    it("derives columns and dates independently when Sunday is open and Monday is closed", () => {
+        const state = createInitialPlannerState(
+            [{ id: "sunday", employeeId: "a", date: "2026-12-06", start: "10:30", end: "15:30" }],
+            undefined,
+            undefined,
+            { days: [
+                { dayOfWeek: 1, isOpen: false },
+                { dayOfWeek: 2, isOpen: true, openTime: "10:30", closeTime: "20:30" },
+                { dayOfWeek: 3, isOpen: true, openTime: "10:30", closeTime: "20:30" },
+                { dayOfWeek: 4, isOpen: true, openTime: "10:30", closeTime: "20:30" },
+                { dayOfWeek: 5, isOpen: true, openTime: "10:30", closeTime: "20:30" },
+                { dayOfWeek: 6, isOpen: true, openTime: "10:30", closeTime: "20:30" },
+                { dayOfWeek: 0, isOpen: true, openTime: "10:30", closeTime: "20:30" },
+            ] },
+        );
+        state.selectedYear = 2026;
+        state.selectedMonth = 11;
+
+        const html = renderPlannerCalendar(state, null, []);
+        expect(html).not.toContain('<div class="weekday-label">\n                                Mon');
+        expect(html).toContain('<div class="weekday-label">\n                                Sun');
+        expect(html).toContain('data-calendar-date="2026-12-06"');
+        expect(html).toContain('data-add-date="2026-12-06"');
+        expect(html).toContain("10:30–15:30");
+    });
+
     it("keeps the exact weekly date when opening Day Planner across adjacent weeks", () => {
         const state = createInitialPlannerState([
             { id: "previous-monday", employeeId: "a", date: "2026-10-26", start: "10:30", end: "12:30" },
