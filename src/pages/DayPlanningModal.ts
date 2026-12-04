@@ -1,5 +1,10 @@
 import { employeeFullName } from "../services/employeeIdentity";
-import { applyDayPlanningChanges, availableTeamForDay, moveShiftWithinDay } from "../services/dayPlanningService";
+import {
+    applyDayPlanningChanges,
+    availableTeamForDay,
+    getDayPlanningTransitionError,
+    moveShiftWithinDay,
+} from "../services/dayPlanningService";
 import { isValidTime } from "../services/availabilityService";
 import { timeToMinutes } from "../services/hoursService";
 import { validateShift } from "../services/validationService";
@@ -43,6 +48,7 @@ export function attachDayPlanningModal(
     state: PlannerState,
     date: string,
     initialShiftId: string | null,
+    persistenceMode: (upserts: Shift[], deletions: string[]) => "draft" | "persist",
     onSave: (upserts: Shift[], deletions: string[]) => Promise<void>,
     onClose: () => void,
 ): void {
@@ -71,13 +77,23 @@ export function attachDayPlanningModal(
     let suppressShiftClick = false;
     let saving = false;
     let saveError: string | null = null;
+    let transitionError: string | null = null;
 
     const activeDraft = (): Shift | null => drafts.get(activeDraftId ?? "") ??
         dayShifts.find(({ id }) => id === activeDraftId) ?? null;
 
-    function stageDraft(shift: Shift): void {
+    function stageDraft(shift: Shift): boolean {
+        const error = getDayPlanningTransitionError(
+            state, [...drafts.values()], [...pendingDeletes], shift,
+        );
+        if (error) {
+            transitionError = error;
+            return false;
+        }
         drafts.set(shift.id, shift);
         activeDraftId = shift.id;
+        transitionError = null;
+        return true;
     }
 
     function draftError(shift: Shift): string | null {
@@ -143,9 +159,11 @@ export function attachDayPlanningModal(
 
     function editor(): string {
         const draft = activeDraft();
-        if (!draft) return `<p class="day-planner-prompt">Drag a team member onto the timeline, or select a person and a time slot. Add several shifts before saving them together.</p>`;
+        if (!draft) return `<p class="day-planner-prompt">${transitionError
+            ? escapeHtml(transitionError)
+            : "Drag a team member onto the timeline, or select a person and a time slot. Add several shifts before applying them together."}</p>`;
         const isExisting = dayShifts.some((shift) => shift.id === draft?.id);
-        const issue = draftError(draft);
+        const issue = transitionError ?? draftError(draft);
         const employee = state.employees.find(({ id }) => id === draft?.employeeId);
         return `<form class="day-planner-editor" id="day-planner-editor">
             <div class="day-planner-editor-heading"><strong>${escapeHtml(employee ? employeeFullName(employee) : draft.employeeId)}</strong>
@@ -170,11 +188,15 @@ export function attachDayPlanningModal(
     function batchActions(): string {
         const count = drafts.size + pendingDeletes.size;
         if (!count) return "";
-        const invalid = [...drafts.values()].some((shift) => draftError(shift) !== null);
+        const invalid = transitionError !== null ||
+            [...drafts.values()].some((shift) => draftError(shift) !== null);
+        const draftOnly = persistenceMode([...drafts.values()], [...pendingDeletes]) === "draft";
         return `<div class="day-planner-batch-actions">
             <span>${drafts.size} pending shift change${drafts.size === 1 ? "" : "s"}${pendingDeletes.size ? ` · ${pendingDeletes.size} removal${pendingDeletes.size === 1 ? "" : "s"}` : ""}</span>
             ${saveError ? `<span class="day-planner-save-error" role="alert">${escapeHtml(saveError)}</span>` : ""}
-            <button type="button" class="primary-button" data-save-all ${invalid || saving ? "disabled" : ""}>${saving ? "Saving…" : "Save all changes"}</button>
+            <button type="button" class="primary-button" data-save-all ${invalid || saving ? "disabled" : ""}>${saving
+                ? draftOnly ? "Applying…" : "Saving…"
+                : draftOnly ? "Apply changes" : "Save all changes"}</button>
         </div>`;
     }
 
@@ -226,6 +248,10 @@ export function attachDayPlanningModal(
     async function saveAll(): Promise<void> {
         if (saving) return;
         stageActiveForm();
+        if (transitionError) {
+            refresh();
+            return;
+        }
         const invalid = [...drafts.values()].find((shift) => draftError(shift) !== null);
         if (invalid) {
             activeDraftId = invalid.id;
@@ -262,12 +288,18 @@ export function attachDayPlanningModal(
             if (suppressShiftClick) { suppressShiftClick = false; return; }
             const shiftId = existing.dataset.daySelectShift ?? "";
             const shift = drafts.get(shiftId) ?? dayShifts.find(({ id }) => id === shiftId);
-            if (shift) { activeDraftId = shift.id; selectedEmployeeId = shift.employeeId; refresh(); }
+            if (shift) {
+                activeDraftId = shift.id;
+                selectedEmployeeId = shift.employeeId;
+                transitionError = null;
+                refresh();
+            }
             return;
         }
         if (target.closest("[data-day-discard]")) {
             if (activeDraftId) drafts.delete(activeDraftId);
             activeDraftId = null;
+            transitionError = null;
             refresh();
             return;
         }
@@ -276,6 +308,7 @@ export function attachDayPlanningModal(
                 drafts.delete(activeDraftId);
                 pendingDeletes.add(activeDraftId);
                 activeDraftId = null;
+                transitionError = null;
                 refresh();
             }
             return;
@@ -329,8 +362,8 @@ export function attachDayPlanningModal(
         const draft = activeDraft();
         if (!draft || !field.closest("#day-planner-editor") ||
             (field.name !== "start" && field.name !== "end" && field.name !== "employeeId")) return;
-        stageDraft({ ...draft, [field.name]: field.value });
-        if (field.name === "employeeId") selectedEmployeeId = field.value;
+        const accepted = stageDraft({ ...draft, [field.name]: field.value });
+        if (accepted && field.name === "employeeId") selectedEmployeeId = field.value;
         refresh();
     });
     dialog.addEventListener("submit", (event) => {
@@ -366,7 +399,7 @@ export function attachDayPlanningModal(
             const updated = moveShiftWithinDay(
                 move.shift, slotDelta * SLOT_MINUTES, opening, closing,
             );
-            stageDraft(updated);
+            if (!stageDraft(updated)) return;
             move.block.classList.add("day-planner-shift--moving");
             move.block.style.top = `${(timeToMinutes(updated.start) - opening) / SLOT_MINUTES * SLOT_HEIGHT}px`;
             const label = move.block.querySelector<HTMLElement>(".day-planner-shift-time");
@@ -385,7 +418,7 @@ export function attachDayPlanningModal(
             ? Math.max(opening, Math.min(end - SLOT_MINUTES, snapped))
             : Math.min(closing, Math.max(start + SLOT_MINUTES, snapped));
         const updated = resize.edge === "start" ? { ...draft, start: toTime(next) } : { ...draft, end: toTime(next) };
-        stageDraft(updated);
+        if (!stageDraft(updated)) return;
         block.style.top = `${(timeToMinutes(updated.start) - opening) / SLOT_MINUTES * SLOT_HEIGHT}px`;
         block.style.height = `${(timeToMinutes(updated.end) - timeToMinutes(updated.start)) / SLOT_MINUTES * SLOT_HEIGHT}px`;
         const label = block.querySelector<HTMLElement>(".day-planner-shift-time");

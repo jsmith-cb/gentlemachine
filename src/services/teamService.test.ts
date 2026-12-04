@@ -14,6 +14,7 @@ describe("team-member lifecycle", () => {
         expect(first.id).not.toBe(second.id);
         expect(first.employeeNumber).toBe("");
         expect(first.status).toBe("active");
+        expect(first.allowOvertime).toBe(true);
     });
 
     it("deactivates without removing the employee or changing record references", () => {

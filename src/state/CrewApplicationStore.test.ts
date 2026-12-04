@@ -79,6 +79,7 @@ describe("CrewApplicationStore", () => {
             firstName: "Alex",
             lastName: "Example",
             weeklyTargetMinutes: 1200,
+            allowOvertime: true,
             maxDaysPerWeek: 5,
             availability: { days: [1, 2, 3, 4, 5] },
         };
@@ -98,6 +99,7 @@ describe("CrewApplicationStore", () => {
             firstName: "Alex",
             lastName: "Example",
             weeklyTargetMinutes: 1200,
+            allowOvertime: false,
             maxDaysPerWeek: 5,
             availability: { days: [1, 2, 3, 4, 5] },
         };
@@ -121,6 +123,8 @@ describe("CrewApplicationStore", () => {
         };
 
         await store.saveEmployee(employee);
+        expect(store.getReadyData().employees.find(({ id }) => id === employee.id)?.allowOvertime)
+            .toBe(false);
         await store.saveVacation(vacation);
         await store.replaceShifts([shift]);
         await store.saveBusinessSettings(settings);

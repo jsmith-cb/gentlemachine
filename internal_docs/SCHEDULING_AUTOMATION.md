@@ -25,6 +25,8 @@ Crew does not recommend a shift when the remaining contractual balance or every 
 
 Crew does not increase a recommendation beyond the remaining contractual balance merely to reach the configured minimum. It also does not recommend an additional shift after the Employee reaches or exceeds their target. Managers retain control of explicit overtime through manual scheduling.
 
+Employee-level overtime permission never authorizes automation to exceed the vacation-adjusted weekly contractual target. Generate Planner and Weekly Planner recommendations remain target-bounded whether overtime is enabled or disabled for the Employee.
+
 ## Generator behavior
 
 Generate Planner uses the same canonical setting. It may extend an already generated shift in normal 30-minute increments, but every new generated shift must meet the configured minimum. If the remaining target or contiguous capacity cannot support the minimum, generation leaves that time unscheduled instead of creating a short shift or introducing overtime.

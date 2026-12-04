@@ -19,6 +19,7 @@ function canonicalRows() {
             email: "aj@example.invalid",
             telephone_number: null,
             weekly_target_minutes: 2400,
+            allow_overtime: true,
             maximum_paid_minutes_per_day: 420,
             max_days_per_week: 5,
             availability: { days: [1, 2, 3, 4, 5], earliestStart: "09:00", latestEnd: "18:00" },
@@ -57,6 +58,7 @@ describe("canonical Crew row mapping", () => {
                 firstName: "AJ",
                 lastName: "Smith",
                 maximumPaidMinutesPerDay: 420,
+                allowOvertime: true,
             }],
             shifts: [{
                 id: "shift-1",
@@ -80,6 +82,14 @@ describe("canonical Crew row mapping", () => {
 
         expect(() => mapCanonicalWorkspaceRows(BUSINESS_ID, rows))
             .toThrow("Canonical Crew data is invalid: employees[0].availability.days is invalid");
+    });
+
+    it("requires the canonical employee overtime permission", () => {
+        const rows = canonicalRows();
+        (rows.employees[0] as Record<string, unknown>).allow_overtime = null;
+
+        expect(() => mapCanonicalWorkspaceRows(BUSINESS_ID, rows))
+            .toThrow("employees[0].allow_overtime is invalid");
     });
 
     it("rejects a missing or invalid automated shift minimum instead of inventing a fallback", () => {

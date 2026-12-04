@@ -300,6 +300,10 @@ export function renderEmployeePlanningPage(
                             ).join("")}
                         </select>
                     </div>
+                    <label class="employee-overtime-option">
+                        <input type="checkbox" id="emp-allow-overtime" name="allowOvertime" ${selectedEmployee.allowOvertime ? "checked" : ""} />
+                        <span><strong>Allow overtime</strong><small>Allow this employee to be manually scheduled beyond their weekly contractual working hours.</small></span>
+                    </label>
                     </div>
                     </div>
 
@@ -633,6 +637,7 @@ export function renderEmployeePlanningPage(
             const targetInput = container.querySelector<HTMLInputElement>('#emp-target-hours');
             const maximumHoursPerDayInput = container.querySelector<HTMLInputElement>('#emp-maximum-hours-per-day');
             const maxDaysSelect = container.querySelector<HTMLSelectElement>('#emp-max-days');
+            const allowOvertimeInput = container.querySelector<HTMLInputElement>('#emp-allow-overtime');
             const earliestInput = container.querySelector<HTMLInputElement>('#emp-earliest');
             const latestInput = container.querySelector<HTMLInputElement>('#emp-latest');
 
@@ -642,6 +647,11 @@ export function renderEmployeePlanningPage(
             const email = emailInput?.value.trim() ?? "";
             const telephoneNumber = telephoneInput?.value.trim() ?? "";
             const saveStatus = container.querySelector("#save-status");
+
+            if (!allowOvertimeInput) {
+                if (saveStatus) saveStatus.textContent = "Overtime configuration could not be read. Reload and try again.";
+                return;
+            }
 
             if (!firstName || !lastName || !employeeNumber) {
                 if (saveStatus) saveStatus.textContent = "First name, last name, and employee ID are required.";
@@ -701,6 +711,7 @@ export function renderEmployeePlanningPage(
                 email,
                 telephoneNumber,
                 weeklyTargetMinutes: Math.round(targetHoursNum * 60),
+                allowOvertime: allowOvertimeInput.checked,
                 maximumPaidMinutesPerDay,
                 maxDaysPerWeek: maxDays,
                 availability: updatedAvailability,

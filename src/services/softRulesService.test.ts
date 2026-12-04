@@ -13,6 +13,7 @@ function employee(days: number[]): Employee {
         id: "employee", employeeNumber: "1", status: "active",
         firstName: "Weekend", lastName: "Worker",
         weeklyTargetMinutes: 8 * 60, maxDaysPerWeek: 2,
+        allowOvertime: true,
         maximumPaidMinutesPerDay: 8 * 60,
         availability: { days },
     };

@@ -54,11 +54,11 @@ export function renderPlannerCalendar(
     weekSummaries: EmployeeWeekSummary[] = [],
     selection: CalendarSelection = null,
     duplicateDestination: DuplicateDestination = null,
-    workingChanges: { dirty: boolean; hardErrorCount: number; selectedWeekDirty?: boolean } =
+    workingChanges: { dirty: boolean; hardErrorCount: number; selectedWeekDirty?: boolean; feedback?: string | null } =
         { dirty: false, hardErrorCount: 0 },
     selectedWeekStart: string | null = null,
     employeeDrawer: { open: boolean; weekStart: string; search: string } | null = null,
-    pendingDelete: { shiftId: string; error: string | null } | null = null,
+    pendingDelete: { shiftId: string; error: string | null; staged?: boolean } | null = null,
     weeklyInteraction: {
         employeeSearch: string;
         selectedEmployeeId: string | null;
@@ -106,7 +106,9 @@ export function renderPlannerCalendar(
 
         <div class="calendar-scroll">
             <div class="calendar" style="--calendar-columns:${openDays.length}">
-                ${workingChanges.dirty ? renderCalendarWorkingState(workingChanges.hardErrorCount) : ""}
+                ${workingChanges.dirty ? renderCalendarWorkingState(
+                    workingChanges.hardErrorCount, workingChanges.feedback ?? null,
+                ) : ""}
                 <div class="calendar-weekdays">
                     ${openDays.map(
                         (day) => `
@@ -140,17 +142,19 @@ export function renderPlannerCalendar(
             state, weekSummaries, employeeDrawer.weekStart, employeeDrawer.open, employeeDrawer.search, "page",
         ) : ""}
         ${duplicateDestination ? renderDuplicateDestination(state, duplicateDestination) : ""}
-        ${pendingDelete ? renderDeleteShiftConfirmation(state, pendingDelete.shiftId, pendingDelete.error) : ""}
+        ${pendingDelete ? renderDeleteShiftConfirmation(
+            state, pendingDelete.shiftId, pendingDelete.error, pendingDelete.staged ?? false,
+        ) : ""}
         ${pendingWeekDelete ? renderDeleteWeekConfirmation(state, pendingWeekDelete.weekStart, pendingWeekDelete.error) : ""}
         ${renderPlanningAssistant(scheduleIssues, assistantOpen)}
     `;
 }
 
-function renderCalendarWorkingState(hardErrorCount: number): string {
+function renderCalendarWorkingState(hardErrorCount: number, feedback: string | null): string {
     return `<div class="calendar-working-state" role="status">
         <div class="calendar-working-copy">
             <span class="calendar-working-dot" aria-hidden="true"></span>
-            <div><strong>Schedule edited</strong><small>${hardErrorCount
+            <div><strong>Schedule edited</strong><small>${feedback ? escapeHtml(feedback) : hardErrorCount
                 ? `${hardErrorCount} hard error${hardErrorCount === 1 ? "" : "s"} to resolve`
                 : "Changes are ready to save"}</small></div>
         </div>
@@ -462,7 +466,12 @@ function renderDuplicateDestination(state: PlannerState, destination: Exclude<Du
     </dialog>`;
 }
 
-function renderDeleteShiftConfirmation(state: PlannerState, shiftId: string, error: string | null): string {
+function renderDeleteShiftConfirmation(
+    state: PlannerState,
+    shiftId: string,
+    error: string | null,
+    staged: boolean,
+): string {
     const shift = state.shifts.find(({ id }) => id === shiftId);
     if (!shift) return "";
     const employee = state.employees.find(({ id }) => id === shift.employeeId);
@@ -474,7 +483,9 @@ function renderDeleteShiftConfirmation(state: PlannerState, shiftId: string, err
         <div class="delete-shift-copy">
             <strong>${escapeHtml(employee ? employeeFullName(employee) : shift.employeeId)}</strong>
             <span>${formatShortDate(shift.date)} · ${escapeHtml(shift.start)}–${escapeHtml(shift.end)}</span>
-            <p>This shift will be permanently deleted from the schedule. This can not be undone.</p>
+            <p>${staged
+                ? "This shift will be removed from the working schedule. Save the affected week to permanently delete it."
+                : "This shift will be permanently deleted from the schedule. This can not be undone."}</p>
             ${error ? `<p class="delete-shift-error" role="alert">${escapeHtml(error)}</p>` : ""}
         </div>
         <div class="crew-dialog-actions"><button type="button" class="secondary-button" data-cancel-delete-shift>Cancel</button>

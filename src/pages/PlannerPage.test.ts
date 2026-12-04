@@ -5,12 +5,87 @@ import {
     createWeekSaveTransaction,
     createShiftDeleteTransaction,
     generateDraftForEmptyPlanningWeek,
+    getWeekPersistenceBlockingIssues,
     planningWeekHasShifts,
     weekHasWorkingChanges,
 } from "./PlannerPage";
 import { renderWeeklyWorkspace } from "./WeeklyWorkspace";
 
 describe("Planner weekly generation integration", () => {
+    function overtimeState() {
+        const state = createInitialPlannerState();
+        state.selectedYear = 2026;
+        state.selectedMonth = 11;
+        state.employees = [{
+            ...state.employees[0]!, id: "a", weeklyTargetMinutes: 35 * 60, allowOvertime: false,
+        }];
+        state.shifts = [2, 3, 4, 5, 6].map((day) => ({
+            id: `shift-${day}`, employeeId: "a", date: `2026-11-0${day}`,
+            start: "10:30", end: "18:30",
+        }));
+        return state;
+    }
+
+    it("blocks persistence of a partially corrected overtime week but permits the resolved week", () => {
+        const state = overtimeState();
+        const partial = state.shifts.map((shift, index) =>
+            index === 0 ? { ...shift, end: "16:30" } : shift);
+        const resolved = state.shifts.map((shift, index) =>
+            index === 0 ? { ...shift, end: "13:30" } : shift);
+
+        expect(getWeekPersistenceBlockingIssues(state, partial, "2026-11-02"))
+            .toContainEqual(expect.objectContaining({
+                severity: "error", category: "hours", employeeId: "a",
+            }));
+        expect(getWeekPersistenceBlockingIssues(state, resolved, "2026-11-02"))
+            .not.toContainEqual(expect.objectContaining({
+                message: expect.stringContaining("Overtime is disabled"),
+            }));
+    });
+
+    it("blocks a partial corrective deletion and permits deletion that fully resolves overtime", () => {
+        const state = overtimeState();
+        const twoHourShift = {
+            id: "two-hour", employeeId: "a", date: "2026-11-07", start: "10:30", end: "12:30",
+        };
+        const fiveHourShift = {
+            id: "five-hour", employeeId: "a", date: "2026-11-07", start: "12:30", end: "17:30",
+        };
+        const thirtyEightHours = state.shifts.map((shift, index) =>
+            index === 0 ? { ...shift, end: "16:30" } : shift);
+        const thirtyFiveHours = state.shifts.map((shift, index) =>
+            index === 0 ? { ...shift, end: "13:30" } : shift);
+        const withTwoHourCorrectiveDeletion = [...thirtyEightHours, twoHourShift];
+        const withFiveHourCorrectiveDeletion = [...thirtyFiveHours, fiveHourShift];
+
+        expect(getWeekPersistenceBlockingIssues(
+            { ...state, shifts: withTwoHourCorrectiveDeletion },
+            thirtyEightHours, "2026-11-02",
+        )).toContainEqual(expect.objectContaining({
+            message: expect.stringContaining("Overtime is disabled"),
+        }));
+        expect(getWeekPersistenceBlockingIssues(
+            { ...state, shifts: withFiveHourCorrectiveDeletion }, thirtyFiveHours,
+            "2026-11-02",
+        )).toHaveLength(0);
+    });
+
+    it("does not let prohibited overtime in another week block the affected-week transaction", () => {
+        const state = overtimeState();
+        const otherWeek = state.shifts.map((shift) => ({
+            ...shift,
+            id: `other-${shift.id}`,
+            date: `2026-11-${String(Number(shift.date.slice(-2)) + 7).padStart(2, "0")}`,
+        }));
+        const affectedWeek = state.shifts.map((shift, index) =>
+            index === 0 ? { ...shift, end: "13:30" } : shift);
+
+        expect(getWeekPersistenceBlockingIssues(
+            { ...state, shifts: [...affectedWeek, ...otherWeek] },
+            [...affectedWeek, ...otherWeek], "2026-11-02",
+        )).toHaveLength(0);
+    });
+
     it("deletes a confirmed shift without persisting unrelated working drafts", () => {
         const confirmed = [
             { id: "delete", employeeId: "a", date: "2026-11-03", start: "10:30", end: "15:30" },

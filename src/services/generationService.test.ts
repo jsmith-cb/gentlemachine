@@ -46,6 +46,7 @@ function makeEmployee(overrides: Partial<Employee> = {}): Employee {
         firstName: "Test",
         lastName: "Employee",
         weeklyTargetMinutes: 30 * 60,
+        allowOvertime: true,
         maximumPaidMinutesPerDay: 8 * 60,
         maxDaysPerWeek: 5,
         availability: { days: [1, 2, 3, 4, 5] },
@@ -848,6 +849,22 @@ describe("generateShifts", () => {
             expect(extended).toMatchObject({ start: "10:00", end: "16:00" });
             expect(getShiftDurationMinutes(extended!)).toBe(6 * 60);
             expect(getPaidShiftMinutes(extended!)).toBe(employee.weeklyTargetMinutes);
+        });
+
+        it("documents the known inferred-break discrepancy against scheduled-duration overtime", () => {
+            const employee = makeEmployee({
+                weeklyTargetMinutes: 5 * 60 + 30,
+                allowOvertime: false,
+                maxDaysPerWeek: 1,
+                availability: { days: [1], earliestStart: "10:00", latestEnd: "16:00" },
+            });
+            const result = generateShiftsForWeek(
+                [employee], [], storeHours("10:00", "16:00"), "2026-03-02", [], undefined, [], 4 * 60,
+            );
+            const generated = result.shifts[0]!;
+
+            expect(getPaidShiftMinutes(generated)).toBe(employee.weeklyTargetMinutes);
+            expect(getShiftDurationMinutes(generated)).toBeGreaterThan(employee.weeklyTargetMinutes);
         });
 
         it("extends an existing shift for a 30-minute remaining target", () => {

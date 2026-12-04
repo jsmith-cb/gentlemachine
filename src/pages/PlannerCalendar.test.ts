@@ -42,6 +42,42 @@ describe("Planner calendar vacation markers", () => {
         expect(html).not.toContain('id="shift-editor-window"');
     });
 
+    it("distinguishes a staged shift removal from an immediately persisted deletion", () => {
+        const state = createInitialPlannerState([
+            { id: "existing", employeeId: "a", date: "2026-09-07", start: "10:30", end: "12:30" },
+        ]);
+        state.selectedYear = 2026;
+        state.selectedMonth = 9;
+
+        const staged = renderPlannerCalendar(
+            state, null, [], false, [], null, null,
+            { dirty: false, hardErrorCount: 0 }, null, null,
+            { shiftId: "existing", error: null, staged: true },
+        );
+        const immediate = renderPlannerCalendar(
+            state, null, [], false, [], null, null,
+            { dirty: false, hardErrorCount: 0 }, null, null,
+            { shiftId: "existing", error: null, staged: false },
+        );
+
+        expect(staged).toContain("This shift will be removed from the working schedule. Save the affected week to permanently delete it.");
+        expect(immediate).toContain("This shift will be permanently deleted from the schedule.");
+    });
+
+    it("shows the approved unsaved corrective-overtime message", () => {
+        const state = createInitialPlannerState();
+        const feedback = "Changes applied to the working schedule. Resolve the remaining overtime before saving this week.";
+
+        const html = renderPlannerCalendar(
+            state, null, [], false, [], null, null,
+            { dirty: true, hardErrorCount: 1, feedback },
+        );
+
+        expect(html).toContain(feedback);
+        expect(html).toContain("Save changes");
+        expect(html).toContain("Discard");
+    });
+
     it("keeps Planning Assistant focused on guidance for an empty displayed month", () => {
         const state = createInitialPlannerState();
         state.selectedYear = 2026;

@@ -59,6 +59,7 @@ export const EMPLOYEES: Employee[] = [
         firstName: "Employee",
         lastName: "A",
         weeklyTargetMinutes: 35 * 60,
+        allowOvertime: true,
         maxDaysPerWeek: 5,
         availability: {
             days: MONDAY_TO_SATURDAY,
@@ -71,6 +72,7 @@ export const EMPLOYEES: Employee[] = [
         firstName: "Employee",
         lastName: "B",
         weeklyTargetMinutes: 20 * 60,
+        allowOvertime: true,
         maxDaysPerWeek: 5,
         availability: {
             days: MONDAY_TO_SATURDAY,
@@ -83,6 +85,7 @@ export const EMPLOYEES: Employee[] = [
         firstName: "Employee",
         lastName: "C",
         weeklyTargetMinutes: 15 * 60,
+        allowOvertime: true,
         maxDaysPerWeek: 5,
         availability: {
             days: MONDAY_TO_FRIDAY,
@@ -97,6 +100,7 @@ export const EMPLOYEES: Employee[] = [
         firstName: "Employee",
         lastName: "D",
         weeklyTargetMinutes: 15 * 60,
+        allowOvertime: true,
         maxDaysPerWeek: 5,
         availability: {
             days: MONDAY_TO_SATURDAY,
@@ -109,6 +113,7 @@ export const EMPLOYEES: Employee[] = [
         firstName: "Employee",
         lastName: "E",
         weeklyTargetMinutes: 5 * 60,
+        allowOvertime: true,
         maxDaysPerWeek: 1,
         availability: {
             days: [6],

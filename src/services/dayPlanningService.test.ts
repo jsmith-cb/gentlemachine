@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { applyDayPlanningChanges, availableTeamForDay } from "./dayPlanningService";
+import {
+    applyDayPlanningChanges,
+    availableTeamForDay,
+    getDayPlanningTransitionError,
+} from "./dayPlanningService";
 import { createInitialPlannerState } from "../state/plannerState";
 import { cloneStoreHours, DEFAULT_STORE_HOURS } from "./storeHoursService";
 import { validateShift } from "./validationService";
@@ -36,6 +40,59 @@ describe("day planning availability", () => {
 });
 
 describe("saving a day plan", () => {
+    it("compares repeated overtime corrections with the latest accepted working draft", () => {
+        const state = createInitialPlannerState();
+        state.selectedYear = 2026;
+        state.selectedMonth = 11;
+        state.employees = [{
+            ...state.employees[0]!,
+            id: "a",
+            weeklyTargetMinutes: 35 * 60,
+            allowOvertime: false,
+        }];
+        state.shifts = [2, 3, 4, 5, 6].map((day) => ({
+            id: `shift-${day}`,
+            employeeId: "a",
+            date: `2026-11-0${day}`,
+            start: "10:30",
+            end: "18:30",
+        }));
+        const original = state.shifts[0]!;
+        let accepted = [{ ...original, end: "16:30" }];
+
+        expect(getDayPlanningTransitionError(state, [], [], accepted[0]!)).toBeNull();
+        expect(getDayPlanningTransitionError(
+            state, accepted, [], { ...original, end: "17:30" },
+        )).toContain("Overtime is disabled");
+        expect(accepted[0]!.end).toBe("16:30");
+
+        const furtherReduction = { ...original, end: "15:30" };
+        expect(getDayPlanningTransitionError(state, accepted, [], furtherReduction)).toBeNull();
+        accepted = [furtherReduction];
+
+        const resolved = { ...original, end: "13:30" };
+        expect(getDayPlanningTransitionError(state, accepted, [], resolved)).toBeNull();
+    });
+
+    it("includes other accepted Day Planning drafts in the overtime transition baseline", () => {
+        const state = createInitialPlannerState();
+        state.selectedYear = 2026;
+        state.selectedMonth = 11;
+        state.employees = [{
+            ...state.employees[0]!, id: "a", weeklyTargetMinutes: 35 * 60, allowOvertime: false,
+        }];
+        state.shifts = [2, 3, 4, 5, 6].map((day) => ({
+            id: `shift-${day}`, employeeId: "a", date: `2026-11-0${day}`,
+            start: "10:30", end: "18:30",
+        }));
+        const acceptedOtherShift = { ...state.shifts[0]!, end: "16:30" };
+        const candidate = { ...state.shifts[1]!, end: "19:30" };
+
+        expect(getDayPlanningTransitionError(
+            state, [acceptedOtherShift], [], candidate,
+        )).toContain("Overtime is disabled");
+    });
+
     it("exposes the shared daily paid-hours error for a staged multi-shift plan", () => {
         const state = createInitialPlannerState();
         state.employees = [{

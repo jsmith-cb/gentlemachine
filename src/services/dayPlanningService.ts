@@ -3,6 +3,7 @@ import { getDayOfWeek, minutesToTime, timeToMinutes } from "./hoursService";
 import { overlapsVacation } from "./vacationService";
 import { overlapsSickness } from "./sicknessService";
 import { getOperatingHoursForDate } from "./storeHoursService";
+import { isProhibitedOvertimeIssue, validateShiftChange } from "./validationService";
 import type { Employee, PlannerState, Shift } from "../types/planning";
 
 export interface DayPlanningAvailability {
@@ -54,4 +55,34 @@ export function applyDayPlanningChanges(shifts: Shift[], upserts: Shift[], delet
         ...shifts.filter(({ id }) => !removed.has(id)).map((shift) => changes.get(identity(shift)) ?? shift),
         ...upserts.filter((upsert) => !shifts.some((shift) => identity(shift) === identity(upsert)) && !removed.has(upsert.id)),
     ];
+}
+
+/**
+ * Check an edit against the latest accepted Day Planning working state.
+ * Existing prohibited overtime may be reduced, but a later edit may not increase it again.
+ */
+export function getDayPlanningTransitionError(
+    state: PlannerState,
+    acceptedDrafts: readonly Shift[],
+    deletions: readonly string[],
+    candidate: Shift,
+): string | null {
+    const baselineShifts = applyDayPlanningChanges(
+        state.shifts, [...acceptedDrafts], [...deletions],
+    );
+    const proposedDrafts = [
+        ...acceptedDrafts.filter(({ id, date }) => id !== candidate.id || date !== candidate.date),
+        candidate,
+    ];
+    const proposedShifts = applyDayPlanningChanges(
+        state.shifts, proposedDrafts, [...deletions],
+    );
+    const previousShift = baselineShifts.find(({ id, date }) =>
+        id === candidate.id && date === candidate.date);
+    return validateShiftChange(
+        { ...state, shifts: baselineShifts },
+        { ...state, shifts: proposedShifts },
+        candidate,
+        previousShift,
+    ).find(isProhibitedOvertimeIssue)?.message ?? null;
 }

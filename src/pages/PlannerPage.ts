@@ -1,7 +1,9 @@
 import { getEmployeeWeekSummaries, getWeekStartDate, minutesToTime, timeToMinutes } from "../services/hoursService";
 
 import {
+    isProhibitedOvertimeIssue,
     isSchedulePersistenceBlockingIssue,
+    validateShiftChange,
     validatePlannerState,
 } from "../services/validationService";
 
@@ -158,6 +160,22 @@ export function createShiftDeleteTransaction(
     };
 }
 
+export function getWeekPersistenceBlockingIssues(
+    state: PlannerState,
+    candidateShifts: readonly Shift[],
+    weekStart: string,
+): ValidationIssue[] {
+    return validatePlannerState({ ...state, shifts: [...candidateShifts] })
+        .filter((issue) => isSchedulePersistenceBlockingIssue(issue) &&
+            issueBelongsToWeek(issue, weekStart));
+}
+
+function workingScheduleBlockedMessage(issues: readonly ValidationIssue[]): string {
+    return issues.some(isProhibitedOvertimeIssue)
+        ? "Changes applied to the working schedule. Resolve the remaining overtime before saving this week."
+        : "Changes applied to the working schedule. Resolve the remaining schedule errors before saving this week.";
+}
+
 export function renderPlannerPage(
     container: HTMLElement,
     applicationStore: CrewApplicationStore,
@@ -180,6 +198,8 @@ export function renderPlannerPage(
     let assistantFilter = "all";
     let assistantScrollTop = 0;
     let weeklyGenerationFeedback: { weekStart: string; message: string } | null = null;
+    let workingScheduleFeedback: string | null = null;
+    let workingScheduleFeedbackWeekStart: string | null = null;
     let confirmedShifts = [...state.shifts];
     let builderDirty = false;
     let calendarSelection: CalendarSelection = null;
@@ -274,6 +294,7 @@ export function renderPlannerPage(
                         {
                             dirty: builderDirty,
                             hardErrorCount: scheduleIssues.filter(isSchedulePersistenceBlockingIssue).length,
+                            feedback: workingScheduleFeedback,
                             selectedWeekDirty: selectedWeekStart
                                 ? weekHasWorkingChanges(confirmedShifts, state.shifts, selectedWeekStart)
                                 : false,
@@ -284,7 +305,11 @@ export function renderPlannerPage(
                             weekStart: employeeWeekStart ?? defaultWeekStart(state),
                             search: employeeSearch,
                         },
-                        pendingDeleteShiftId ? { shiftId: pendingDeleteShiftId, error: pendingDeleteError } : null,
+                        pendingDeleteShiftId ? {
+                            shiftId: pendingDeleteShiftId,
+                            error: pendingDeleteError,
+                            staged: shiftDeletionRequiresDraft(pendingDeleteShiftId),
+                        } : null,
                         {
                             employeeSearch: weeklyEmployeeSearch,
                             selectedEmployeeId: weeklySelectedEmployeeId,
@@ -365,6 +390,10 @@ export function renderPlannerPage(
                 );
                 state={...state,shifts:discard.shiftsAfterDiscard};
                 builderDirty=discard.hasRemainingChanges;
+                if (workingScheduleFeedbackWeekStart === selectedWeekStart) {
+                    workingScheduleFeedback=null;
+                    workingScheduleFeedbackWeekStart=null;
+                }
                 weeklyDropFeedback=null;
                 weeklyGenerationFeedback=discard.hasRemainingChanges ? {
                     weekStart:selectedWeekStart,
@@ -375,6 +404,8 @@ export function renderPlannerPage(
             }
             state={...state,shifts:[...confirmedShifts]};
             builderDirty=false;
+            workingScheduleFeedback=null;
+            workingScheduleFeedbackWeekStart=null;
             weeklyGenerationFeedback=null;
             render();
         }));
@@ -395,6 +426,10 @@ export function renderPlannerPage(
             await applicationStore.replaceShifts(shiftsToPersist);
             confirmedShifts=[...shiftsToPersist];
             builderDirty=weekSave?.hasRemainingChanges ?? false;
+            if (!weekStart || workingScheduleFeedbackWeekStart === weekStart) {
+                workingScheduleFeedback=null;
+                workingScheduleFeedbackWeekStart=null;
+            }
             if (weekSave?.hasRemainingChanges && weekStart) {
                 weeklyGenerationFeedback = {
                     weekStart,
@@ -445,12 +480,38 @@ export function renderPlannerPage(
         dialog.querySelector<HTMLButtonElement>("[data-confirm-delete-shift]")?.addEventListener("click", async () => {
             const shiftId = pendingDeleteShiftId;
             if (!shiftId) return;
+            const shift = state.shifts.find(({ id }) => id === shiftId) ??
+                confirmedShifts.find(({ id }) => id === shiftId);
+            if (!shift) return;
             const deletion = createShiftDeleteTransaction(confirmedShifts, state.shifts, shiftId);
+            const weekStart = getWeekStartDate(shift.date);
+            const blockingIssues = getWeekPersistenceBlockingIssues(
+                state, deletion.shiftsToPersist, weekStart,
+            );
+            if (blockingIssues.length) {
+                state = { ...state, shifts: deletion.shiftsAfterDelete };
+                builderDirty = true;
+                workingScheduleFeedback = workingScheduleBlockedMessage(blockingIssues);
+                workingScheduleFeedbackWeekStart = weekStart;
+                weeklyGenerationFeedback = {
+                    weekStart,
+                    message: workingScheduleFeedback,
+                };
+                calendarSelection = null;
+                pendingDeleteShiftId = null;
+                pendingDeleteError = null;
+                render();
+                return;
+            }
             try {
                 await applicationStore.replaceShifts(deletion.shiftsToPersist);
                 state = { ...state, shifts: deletion.shiftsAfterDelete };
                 confirmedShifts = [...deletion.shiftsToPersist];
                 builderDirty = deletion.hasRemainingChanges;
+                if (workingScheduleFeedbackWeekStart === weekStart) {
+                    workingScheduleFeedback = null;
+                    workingScheduleFeedbackWeekStart = null;
+                }
                 calendarSelection = null;
                 pendingDeleteShiftId = null;
                 pendingDeleteError = null;
@@ -536,6 +597,17 @@ export function renderPlannerPage(
         const stageWeeklyShiftChange = (original: PlannerState["shifts"][number], updated: PlannerState["shifts"][number], action: string): void => {
             const nextState = { ...state, shifts: state.shifts.map((candidate) =>
                 candidate.id === original.id && candidate.date === original.date ? updated : candidate) };
+            const overtimeIncrease = validateShiftChange(state, nextState, updated, original)
+                .find(isProhibitedOvertimeIssue);
+            if (overtimeIncrease) {
+                weeklyDropFeedback = {
+                    date: updated.date,
+                    message: overtimeIncrease.message,
+                    severity: "error",
+                };
+                render();
+                return;
+            }
             const issue = validatePlannerState(nextState).find((candidate) =>
                 candidate.severity === "error" && candidate.date === original.date &&
                 (!candidate.employeeId || candidate.employeeId === original.employeeId));
@@ -1056,23 +1128,69 @@ export function renderPlannerPage(
         if (!dialog || !date) return;
         attachDayPlanningModal(dialog, state, date,
             mode.type === "edit" ? mode.shiftId : null,
+            (upserts, deletions) => {
+                if (builderDirty || selectedWeekStart) return "draft";
+                const shifts = applyDayPlanningChanges(state.shifts, upserts, deletions);
+                const weekStart = getWeekStartDate(date);
+                const transaction = createWeekSaveTransaction(confirmedShifts, shifts, weekStart);
+                return getWeekPersistenceBlockingIssues(
+                    state, transaction.shiftsToPersist, weekStart,
+                ).length ? "draft" : "persist";
+            },
             async (upserts, deletions) => {
                 const shifts = applyDayPlanningChanges(state.shifts, upserts, deletions);
+                const weekStart = getWeekStartDate(date);
+                const transaction = createWeekSaveTransaction(confirmedShifts, shifts, weekStart);
+                const blockingIssues = getWeekPersistenceBlockingIssues(
+                    state, transaction.shiftsToPersist, weekStart,
+                );
+                if (blockingIssues.length) {
+                    state = { ...state, shifts };
+                    builderDirty = true;
+                    workingScheduleFeedback = workingScheduleBlockedMessage(blockingIssues);
+                    workingScheduleFeedbackWeekStart = weekStart;
+                    weeklyGenerationFeedback = {
+                        weekStart,
+                        message: workingScheduleFeedback,
+                    };
+                    editorMode = null;
+                    render();
+                    return;
+                }
                 if (builderDirty || selectedWeekStart) {
                     state = { ...state, shifts };
                     builderDirty = true;
+                    if (workingScheduleFeedbackWeekStart === weekStart) {
+                        workingScheduleFeedback = null;
+                        workingScheduleFeedbackWeekStart = null;
+                    }
                     editorMode = { type: "add", date };
                     render();
                     return;
                 }
-                await applicationStore.replaceShifts(shifts);
+                await applicationStore.replaceShifts(transaction.shiftsToPersist);
                 state = { ...state, shifts };
-                confirmedShifts = [...shifts];
+                confirmedShifts = [...transaction.shiftsToPersist];
+                builderDirty = transaction.hasRemainingChanges;
+                if (workingScheduleFeedbackWeekStart === weekStart) {
+                    workingScheduleFeedback = null;
+                    workingScheduleFeedbackWeekStart = null;
+                }
                 editorMode = { type: "add", date };
                 render();
             },
             () => { editorMode = null; render(); },
         );
+    }
+
+    function shiftDeletionRequiresDraft(shiftId: string): boolean {
+        const shift = state.shifts.find(({ id }) => id === shiftId) ??
+            confirmedShifts.find(({ id }) => id === shiftId);
+        if (!shift) return false;
+        const deletion = createShiftDeleteTransaction(confirmedShifts, state.shifts, shiftId);
+        return getWeekPersistenceBlockingIssues(
+            state, deletion.shiftsToPersist, getWeekStartDate(shift.date),
+        ).length > 0;
     }
     function attachValidationFilterListeners(): void {
         const filterButtons =

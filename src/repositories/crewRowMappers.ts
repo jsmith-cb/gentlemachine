@@ -89,6 +89,7 @@ function mapEmployee(businessId: string, value: unknown, index: number): Employe
     }
     if (row.status !== "active" && row.status !== "inactive") fail(`${path}.status is invalid`);
     if (!isIntegerAtLeast(row.weekly_target_minutes, 0)) fail(`${path}.weekly_target_minutes is invalid`);
+    if (typeof row.allow_overtime !== "boolean") fail(`${path}.allow_overtime is invalid`);
     if (!isIntegerBetween(row.max_days_per_week, 1, 7)) fail(`${path}.max_days_per_week is invalid`);
     if (row.maximum_paid_minutes_per_day !== null &&
         !isValidMaximumPaidMinutesPerDayOverride(row.maximum_paid_minutes_per_day)) {
@@ -109,6 +110,7 @@ function mapEmployee(businessId: string, value: unknown, index: number): Employe
         ...(row.email === null ? {} : { email: row.email }),
         ...(row.telephone_number === null ? {} : { telephoneNumber: row.telephone_number }),
         weeklyTargetMinutes: row.weekly_target_minutes,
+        allowOvertime: row.allow_overtime,
         ...(row.maximum_paid_minutes_per_day === null
             ? {}
             : { maximumPaidMinutesPerDay: row.maximum_paid_minutes_per_day }),

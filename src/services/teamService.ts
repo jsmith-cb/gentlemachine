@@ -12,6 +12,7 @@ export function createTeamMemberDraft(): Employee {
         firstName: "",
         lastName: "",
         weeklyTargetMinutes: 0,
+        allowOvertime: true,
         maxDaysPerWeek: 5,
         availability: { days: [] },
     };

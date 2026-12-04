@@ -12,6 +12,7 @@ export function employeeToRow(businessId: string, employee: Employee): Record<st
     if (!isUuid(employee.id) || !employee.employeeNumber.trim() || !employee.firstName.trim() ||
         !employee.lastName.trim() || (employee.status !== "active" && employee.status !== "inactive") ||
         !Number.isInteger(employee.weeklyTargetMinutes) || employee.weeklyTargetMinutes < 0 ||
+        typeof employee.allowOvertime !== "boolean" ||
         !Number.isInteger(employee.maxDaysPerWeek) || employee.maxDaysPerWeek < 1 ||
         employee.maxDaysPerWeek > 7 || !isValidAvailability(employee.availability) ||
         (employee.maximumPaidMinutesPerDay !== undefined &&
@@ -29,6 +30,7 @@ export function employeeToRow(businessId: string, employee: Employee): Record<st
         email: employee.email ?? null,
         telephone_number: employee.telephoneNumber ?? null,
         weekly_target_minutes: employee.weeklyTargetMinutes,
+        allow_overtime: employee.allowOvertime,
         maximum_paid_minutes_per_day: employee.maximumPaidMinutesPerDay ?? null,
         max_days_per_week: employee.maxDaysPerWeek,
         availability: structuredClone(employee.availability),

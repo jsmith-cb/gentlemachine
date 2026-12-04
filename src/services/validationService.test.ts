@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createInitialPlannerState } from "../state/plannerState";
-import { validatePlannerState, validateShift } from "./validationService";
+import { validatePlannerState, validateShift, validateShiftChange } from "./validationService";
 import { cloneStoreHours, DEFAULT_STORE_HOURS } from "./storeHoursService";
 
 describe("vacation shift validation", () => {
@@ -196,6 +196,91 @@ describe("employee maximum paid hours per day", () => {
         );
         expect(issues).toHaveLength(1);
         expect(issues[0]?.employeeId).toBe("a");
+    });
+});
+
+describe("employee weekly overtime", () => {
+    function overtimeState(allowOvertime: boolean) {
+        const state = createInitialPlannerState();
+        state.selectedYear = 2026;
+        state.selectedMonth = 10;
+        state.employees = [{
+            ...state.employees[0]!,
+            weeklyTargetMinutes: 4 * 60,
+            allowOvertime,
+            availability: { days: [1, 2, 3, 4, 5] },
+        }];
+        state.shifts = [{
+            id: "overtime", employeeId: "a", date: "2026-10-05",
+            start: "10:30", end: "15:30",
+        }];
+        return state;
+    }
+
+    it("reports allowed overtime as a warning and prohibited overtime as an error", () => {
+        expect(validatePlannerState(overtimeState(true))).toContainEqual(expect.objectContaining({
+            severity: "warning", weekStart: "2026-10-05",
+            message: expect.stringContaining("scheduled for 1:00 hours beyond"),
+        }));
+        expect(validatePlannerState(overtimeState(false))).toContainEqual(expect.objectContaining({
+            severity: "error", weekStart: "2026-10-05",
+            message: expect.stringContaining("Overtime is disabled"),
+        }));
+    });
+
+    it("enforces overtime for a single-day employee while preserving its under-target exception", () => {
+        const state = overtimeState(false);
+        state.employees = [{ ...state.employees[0]!, availability: { days: [1] } }];
+
+        expect(validatePlannerState(state)).toContainEqual(expect.objectContaining({
+            severity: "error", weekStart: "2026-10-05",
+            message: expect.stringContaining("Overtime is disabled"),
+        }));
+        state.shifts = [];
+        expect(validatePlannerState(state).some(({ message }) => message.includes("under their weekly target")))
+            .toBe(false);
+    });
+
+    it("uses the vacation-adjusted target and full scheduled duration, but does not reduce for sickness", () => {
+        const state = createInitialPlannerState();
+        state.selectedYear = 2026;
+        state.selectedMonth = 10;
+        state.employees = [{
+            ...state.employees[0]!, weeklyTargetMinutes: 35 * 60, allowOvertime: false,
+            maxDaysPerWeek: 5, availability: { days: [1, 2, 3, 4, 5] },
+        }];
+        state.vacations = [{ id: "vac", employeeId: "a", startDate: "2026-10-05", endDate: "2026-10-05" }];
+        state.sicknesses = [{ id: "sick", employeeId: "a", startDate: "2026-10-06", endDate: "2026-10-06" }];
+        state.shifts = [
+            { id: "tue", employeeId: "a", date: "2026-10-07", start: "10:30", end: "18:30" },
+            { id: "wed", employeeId: "a", date: "2026-10-08", start: "10:30", end: "18:30" },
+            { id: "thu", employeeId: "a", date: "2026-10-09", start: "10:30", end: "18:30" },
+            { id: "fri", employeeId: "a", date: "2026-10-10", start: "10:30", end: "16:30" },
+        ];
+
+        expect(validatePlannerState(state)).toContainEqual(expect.objectContaining({
+            severity: "error", weekStart: "2026-10-05",
+            message: expect.stringContaining("by 2:00"),
+        }));
+        state.vacations = [];
+        expect(validatePlannerState(state).some(({ message }) => message.includes("Overtime is disabled")))
+            .toBe(false);
+    });
+
+    it("allows incremental correction but rejects introducing or increasing prohibited overtime", () => {
+        const baseline = overtimeState(false);
+        baseline.shifts[0] = { ...baseline.shifts[0]!, end: "16:30" };
+        const reduced = { ...baseline, shifts: [{ ...baseline.shifts[0]!, end: "15:30" }] };
+        const increased = { ...baseline, shifts: [{ ...baseline.shifts[0]!, end: "17:30" }] };
+
+        expect(validateShiftChange(
+            baseline, reduced, reduced.shifts[0]!, baseline.shifts[0],
+        ).some(({ message }) => message.startsWith("Overtime is disabled"))).toBe(false);
+        expect(validateShiftChange(
+            baseline, increased, increased.shifts[0]!, baseline.shifts[0],
+        )).toContainEqual(expect.objectContaining({
+            severity: "error", message: expect.stringContaining("Overtime is disabled"),
+        }));
     });
 });
 

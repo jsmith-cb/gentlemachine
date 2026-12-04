@@ -5,6 +5,7 @@ import {
     getEmployeeDaysWorked,
     getEmployeeScheduledMinutes,
     getEmployeeWeekSummaries,
+    getAdjustedWeeklyTargetMinutes,
     getMonthShifts,
     getShiftDurationMinutes,
     getWeekStartDate,
@@ -40,6 +41,11 @@ export function isSchedulePersistenceBlockingIssue(issue: ValidationIssue): bool
     return issue.severity === "error" && issue.category !== "coverage";
 }
 
+export function isProhibitedOvertimeIssue(issue: ValidationIssue): boolean {
+    return issue.severity === "error" && issue.category === "hours" &&
+        issue.message.startsWith("Overtime is disabled");
+}
+
 export function validateShift(
     state: PlannerState,
     shift: Shift,
@@ -69,6 +75,77 @@ export function validateShift(
     );
 
     return issues;
+}
+
+/**
+ * Validates one explicit shift change against the schedule that existed before it.
+ * Existing prohibited overtime may be reduced in drafts, but may not be introduced or increased.
+ */
+export function validateShiftChange(
+    baselineState: PlannerState,
+    proposedState: PlannerState,
+    shift: Shift,
+    previousShift?: Shift,
+    existingShift = false,
+    today = localTodayDateKey(),
+): ValidationIssue[] {
+    return [
+        ...validateShift(proposedState, shift, existingShift, today),
+        ...validateProhibitedOvertimeIncrease(
+            baselineState, proposedState, shift.employeeId,
+            [shift.date, ...(previousShift ? [previousShift.date] : [])],
+        ),
+    ];
+}
+
+export function validateProhibitedOvertimeIncrease(
+    baselineState: PlannerState,
+    proposedState: PlannerState,
+    employeeId: string,
+    affectedDates: readonly string[],
+): ValidationIssue[] {
+    const employee = proposedState.employees.find(({ id }) => id === employeeId);
+    if (!employee || employee.allowOvertime) return [];
+    const weekStarts = [...new Set(affectedDates.map(getWeekStartDate))].sort();
+    return weekStarts.flatMap((weekStart) => {
+        const previous = getEmployeeWeeklyOvertimeMinutes(baselineState, employeeId, weekStart);
+        const proposed = getEmployeeWeeklyOvertimeMinutes(proposedState, employeeId, weekStart);
+        if (proposed <= previous) return [];
+        return [overtimeIssue(employee.firstName + " " + employee.lastName, employeeId, weekStart, proposed, false)];
+    });
+}
+
+function getEmployeeWeeklyOvertimeMinutes(
+    state: PlannerState,
+    employeeId: string,
+    weekStart: string,
+): number {
+    const employee = state.employees.find(({ id }) => id === employeeId);
+    if (!employee) return 0;
+    const weekEnd = addDays(weekStart, 6);
+    const shifts = state.shifts.filter(({ date }) => date >= weekStart && date <= weekEnd);
+    const scheduled = getEmployeeScheduledMinutes(employeeId, shifts);
+    const target = getAdjustedWeeklyTargetMinutes(employee, state.vacations, weekStart, weekEnd);
+    return Math.max(0, scheduled - target);
+}
+
+function overtimeIssue(
+    name: string,
+    employeeId: string,
+    weekStart: string,
+    overtimeMinutes: number,
+    allowOvertime: boolean,
+): ValidationIssue {
+    return {
+        severity: allowOvertime ? "warning" : "error",
+        category: "hours",
+        message: allowOvertime
+            ? `${name} is scheduled for ${formatDuration(overtimeMinutes)} hours beyond their weekly contractual working hours.`
+            : `Overtime is disabled for ${name}. Reduce their scheduled working hours by ` +
+                `${formatDuration(overtimeMinutes)} hours to satisfy their weekly contractual working hours.`,
+        employeeId,
+        weekStart,
+    };
 }
 
 function validateStoreHours(
@@ -423,12 +500,7 @@ function validateWeeklyTargets(
                     summary.employeeId,
             );
 
-        if (
-            !employee || employee.status === "inactive" ||
-            isSingleDayEmployee(
-                employee.availability.days,
-            )
-        ) {
+        if (!employee || employee.status === "inactive") {
             continue;
         }
 
@@ -438,12 +510,6 @@ function validateWeeklyTargets(
         ) {
             continue;
         }
-
-        const direction =
-            summary.differenceMinutes <
-            0
-                ? "under"
-                : "over";
 
         const difference =
             Math.abs(
@@ -461,11 +527,21 @@ function validateWeeklyTargets(
         const formattedDifference =
             `${hours}:${String(minutes).padStart(2, "0")}`;
 
+        if (summary.differenceMinutes > 0) {
+            issues.push(overtimeIssue(
+                employeeFullName(employee), employee.id, summary.weekStart,
+                summary.differenceMinutes, employee.allowOvertime,
+            ));
+            continue;
+        }
+
+        if (isSingleDayEmployee(employee.availability.days)) continue;
+
         issues.push({
             severity: "warning",
             category: "hours",
             message:
-                `${employeeFullName(employee)} is ${formattedDifference} ${direction} ` +
+                `${employeeFullName(employee)} is ${formattedDifference} under ` +
                 `their weekly target for ${summary.weekStart}–${summary.weekEnd}.`,
             employeeId:
                 employee.id,

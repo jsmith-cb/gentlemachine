@@ -8,7 +8,7 @@ import {
     timeToMinutes,
 } from "./hoursService";
 import { getEffectiveMaximumPaidMinutesPerDay } from "./shiftRules";
-import { validateShift } from "./validationService";
+import { validateShiftChange } from "./validationService";
 import type { Employee, PlannerState, Shift, ValidationIssue } from "../types/planning";
 import { DEFAULT_MINIMUM_AUTOMATED_SHIFT_MINUTES } from "./automationSettingsService";
 
@@ -338,7 +338,8 @@ export function proposeEmployeeShiftForDay(
         start: minutesToTime(placement.start), end: minutesToTime(placement.start + duration),
     };
     const projected = { ...state, shifts: [...state.shifts, shift] };
-    const issues = validateShift(projected, shift).filter(({ severity }) => severity === "error");
+    const issues = validateShiftChange(state, projected, shift)
+        .filter(({ severity }) => severity === "error");
     return issues.length
         ? { valid: false, message: issues[0]?.message ?? "This shift cannot be scheduled.", issues }
         : { valid: true, shift };

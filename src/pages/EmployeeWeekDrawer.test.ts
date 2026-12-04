@@ -7,7 +7,7 @@ describe("Employee week drawer", () => {
         const state = createInitialPlannerState();
         state.employees.push({
             id: "inactive", employeeNumber: "I-1", firstName: "Past", lastName: "Person",
-            status: "inactive", weeklyTargetMinutes: 300, maxDaysPerWeek: 1,
+            status: "inactive", weeklyTargetMinutes: 300, allowOvertime: true, maxDaysPerWeek: 1,
             availability: { days: [1], dayHours: {} }, email: "", telephoneNumber: "",
         });
         const html = renderEmployeeWeekDrawer(state, [{

@@ -6,6 +6,11 @@
 - [Schedule behavior](SCHEDULE_BEHAVIOR.md)
 - [Schedule export behavior](SCHEDULE_EXPORT_BEHAVIOR.md)
 - [Scheduling automation](SCHEDULING_AUTOMATION.md)
+- [Employee overtime](EMPLOYEE_OVERTIME.md)
+
+## Follow-up integrity work
+
+- [Scheduled-duration accounting consistency](follow-up/SCHEDULED_DURATION_ACCOUNTING.md)
 
 ## Operations
 

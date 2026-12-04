@@ -39,6 +39,8 @@ export interface Employee {
     email?: string;
     telephoneNumber?: string;
     weeklyTargetMinutes: number;
+    /** Whether explicit manager actions may exceed the vacation-adjusted weekly target. */
+    allowOvertime: boolean;
     /** Optional employee override; may only reduce Crew's default daily maximum. */
     maximumPaidMinutesPerDay?: number;
     maxDaysPerWeek: number;

@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 
-select plan(60);
+select plan(64);
 
 select has_table('public', 'businesses', 'businesses exists');
 select has_table('public', 'business_memberships', 'business_memberships exists');
@@ -14,6 +14,10 @@ select has_table('public', 'business_settings', 'business_settings exists');
 select has_column(
     'public', 'business_settings', 'minimum_automated_shift_minutes',
     'business settings has a canonical minimum automated shift duration'
+);
+select has_column(
+    'public', 'employees', 'allow_overtime',
+    'employees have a canonical overtime permission'
 );
 select has_table('public', 'employee_access', 'employee_access exists');
 select has_index(
@@ -190,6 +194,20 @@ select set_config(
 select is((select count(*) from public.businesses), 1::bigint, 'manager A reads only Business A');
 select is((select count(*) from public.business_memberships), 1::bigint, 'manager A reads only Business A memberships');
 select is((select count(*) from public.employees), 2::bigint, 'manager A reads only Business A employees');
+select is(
+    (select count(*) from public.employees where allow_overtime),
+    2::bigint,
+    'existing and newly inserted employees allow overtime by default'
+);
+select lives_ok(
+    $$ update public.employees set allow_overtime = false where employee_number = 'A-1' $$,
+    'manager may disable overtime for an employee in their business'
+);
+select is(
+    (select allow_overtime from public.employees where employee_number = 'A-1'),
+    false,
+    'employee overtime permission is retrievable after update'
+);
 select is((select count(*) from public.shifts), 2::bigint, 'manager A reads only Business A shifts');
 select is((select count(*) from public.vacations), 1::bigint, 'manager A reads only Business A vacations');
 select is((select count(*) from public.business_settings), 1::bigint, 'manager A reads only Business A settings');
