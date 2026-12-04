@@ -71,6 +71,8 @@ describe("vacation shift validation", () => {
 describe("sickness shift validation", () => {
     it("keeps an existing shift and reports a hard sickness conflict", () => {
         const state = createInitialPlannerState();
+        state.selectedYear = 2026;
+        state.selectedMonth = 10;
         const employee = state.employees[0];
         state.shifts = [{ id: "sick-shift", employeeId: employee.id, date: "2026-10-05", start: "10:00", end: "14:00" }];
         state.sicknesses = [{ id: "sick-1", employeeId: employee.id, startDate: "2026-10-05", endDate: "2026-10-05" }];
@@ -205,6 +207,145 @@ describe("Store Hours shift validation", () => {
             category: "shift",
             message: "The store is closed on this day.",
         }));
+    });
+});
+
+describe("cross-month scheduling validation scope", () => {
+    function issuesForWeek(
+        state: ReturnType<typeof createInitialPlannerState>,
+        weekStart: string,
+        weekEnd: string,
+    ) {
+        return validatePlannerState(state, "2026-01-01").filter((issue) =>
+            (issue.date !== undefined && issue.date >= weekStart && issue.date <= weekEnd) ||
+            issue.weekStart === weekStart,
+        );
+    }
+
+    it("returns identical shift, daily, weekly, and coverage issues across a month boundary", () => {
+        const state = createInitialPlannerState();
+        state.employees = state.employees.map((employee) => employee.id === "a"
+            ? {
+                ...employee,
+                maxDaysPerWeek: 1,
+                availability: { ...employee.availability, earliestStart: "10:30" },
+            }
+            : employee);
+        state.vacations = [{
+            id: "boundary-vacation", employeeId: "a",
+            startDate: "2026-12-02", endDate: "2026-12-02",
+        }];
+        state.shifts = [
+            { id: "november", employeeId: "a", date: "2026-11-30", start: "10:30", end: "15:30" },
+            { id: "availability", employeeId: "a", date: "2026-12-01", start: "09:00", end: "12:00" },
+            { id: "vacation", employeeId: "a", date: "2026-12-02", start: "10:30", end: "15:30" },
+            { id: "daily-one", employeeId: "a", date: "2026-12-03", start: "10:30", end: "15:30" },
+            { id: "daily-two", employeeId: "a", date: "2026-12-03", start: "15:30", end: "19:30" },
+        ];
+
+        state.selectedYear = 2026;
+        state.selectedMonth = 11;
+        const novemberIssues = issuesForWeek(state, "2026-11-30", "2026-12-06");
+
+        state.selectedMonth = 12;
+        const decemberIssues = issuesForWeek(state, "2026-11-30", "2026-12-06");
+
+        expect(decemberIssues).toEqual(novemberIssues);
+        expect(decemberIssues).toEqual(expect.arrayContaining([
+            expect.objectContaining({ date: "2026-12-01", category: "availability" }),
+            expect.objectContaining({ date: "2026-12-02", message: expect.stringContaining("vacation") }),
+            expect.objectContaining({ date: "2026-12-03", message: expect.stringContaining("paid hours") }),
+            expect.objectContaining({ weekStart: "2026-11-30", message: expect.stringContaining("works 4 days") }),
+            expect.objectContaining({ weekStart: "2026-11-30", message: expect.stringContaining("weekly target") }),
+            expect.objectContaining({ date: "2026-12-04", category: "coverage" }),
+        ]));
+    });
+
+    it("returns identical issues across a year boundary", () => {
+        const state = createInitialPlannerState([
+            { id: "closed-sunday", employeeId: "a", date: "2027-01-03", start: "10:30", end: "15:30" },
+        ]);
+
+        state.selectedYear = 2026;
+        state.selectedMonth = 12;
+        const decemberIssues = issuesForWeek(state, "2026-12-28", "2027-01-03");
+
+        state.selectedYear = 2027;
+        state.selectedMonth = 1;
+        const januaryIssues = issuesForWeek(state, "2026-12-28", "2027-01-03");
+
+        expect(januaryIssues).toEqual(decemberIssues);
+        expect(januaryIssues).toContainEqual(expect.objectContaining({
+            date: "2027-01-03",
+            category: "shift",
+            message: "The store is closed on this day.",
+        }));
+    });
+
+    it("includes existing closed-day shifts with Sunday-open, Monday-closed, nonconsecutive hours", () => {
+        const state = createInitialPlannerState(
+            [
+                { id: "closed-monday", employeeId: "a", date: "2026-11-30", start: "10:30", end: "15:30" },
+                { id: "open-sunday", employeeId: "a", date: "2026-12-06", start: "10:30", end: "15:30" },
+            ],
+            undefined,
+            undefined,
+            { days: [
+                { dayOfWeek: 1, isOpen: false },
+                { dayOfWeek: 2, isOpen: true, openTime: "10:30", closeTime: "20:30" },
+                { dayOfWeek: 3, isOpen: false },
+                { dayOfWeek: 4, isOpen: true, openTime: "10:30", closeTime: "20:30" },
+                { dayOfWeek: 5, isOpen: false },
+                { dayOfWeek: 6, isOpen: false },
+                { dayOfWeek: 0, isOpen: true, openTime: "10:30", closeTime: "20:30" },
+            ] },
+        );
+
+        state.selectedYear = 2026;
+        state.selectedMonth = 11;
+        const novemberIssues = issuesForWeek(state, "2026-11-30", "2026-12-06");
+        state.selectedMonth = 12;
+        const decemberIssues = issuesForWeek(state, "2026-11-30", "2026-12-06");
+
+        expect(decemberIssues).toEqual(novemberIssues);
+        expect(decemberIssues).toContainEqual(expect.objectContaining({
+            date: "2026-11-30", message: "The store is closed on this day.",
+        }));
+        expect(decemberIssues).toContainEqual(expect.objectContaining({
+            date: "2026-12-06", message: expect.stringContaining("not available"),
+        }));
+    });
+
+    it("revalidates supplied working schedules after add, move, resize, and delete", () => {
+        const base = createInitialPlannerState([
+            { id: "working", employeeId: "a", date: "2026-11-30", start: "10:30", end: "15:30" },
+        ]);
+        base.selectedYear = 2026;
+        base.selectedMonth = 11;
+
+        const added = { ...base, shifts: [
+            ...base.shifts,
+            { id: "added", employeeId: "a", date: "2026-12-01", start: "09:00", end: "12:00" },
+        ] };
+        expect(issuesForWeek(added, "2026-11-30", "2026-12-06")).toContainEqual(
+            expect.objectContaining({ date: "2026-12-01", category: "shift" }),
+        );
+
+        const moved = { ...base, shifts: [{ ...base.shifts[0]!, date: "2026-12-06" }] };
+        expect(issuesForWeek(moved, "2026-11-30", "2026-12-06")).toContainEqual(
+            expect.objectContaining({ date: "2026-12-06", message: "The store is closed on this day." }),
+        );
+
+        const resized = { ...base, shifts: [{ ...base.shifts[0]!, end: "19:00" }] };
+        expect(issuesForWeek(resized, "2026-11-30", "2026-12-06")).toContainEqual(
+            expect.objectContaining({ date: "2026-11-30", message: "Shift cannot exceed 8 hours." }),
+        );
+
+        const deleted = { ...base, shifts: [] };
+        expect(issuesForWeek(deleted, "2026-11-30", "2026-12-06").some(({ employeeId, date }) =>
+            employeeId === "a" && date === "2026-11-30",
+        )).toBe(false);
+        expect(base.shifts).toHaveLength(1);
     });
 });
 

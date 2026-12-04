@@ -1,18 +1,18 @@
 import {
     getDayOfWeek,
     getAdjustedMonthlyTargetMinutes,
+    getCalendarWeekStartsForMonth,
     getEmployeeDaysWorked,
     getEmployeeScheduledMinutes,
     getEmployeeWeekSummaries,
     getMonthShifts,
     getShiftDurationMinutes,
     getWeekStartDate,
-    isDateInMonth,
     timeToMinutes,
 } from "./hoursService";
 
 import {
-    getCoverageGapsForMonth,
+    getCoverageGapsForDate,
 } from "./coverageService";
 import { employeeFullName } from "./employeeIdentity";
 import { legalAvailabilityHours } from "./availabilityService";
@@ -28,7 +28,6 @@ import {
     shiftsWithCandidate,
 } from "./shiftRules";
 import { getOperatingHoursForDate } from "./storeHoursService";
-import { getOpenOperatingDays } from "./storeHoursService";
 
 import type {
     PlannerState,
@@ -104,15 +103,10 @@ export function validatePlannerState(
     state: PlannerState,
     today = localTodayDateKey(),
 ): ValidationIssue[] {
-    const monthShifts =
-        getMonthShifts(
-            state.shifts,
-            state.selectedYear,
-            state.selectedMonth,
-        );
+    const validationShifts = getSchedulingValidationShifts(state);
 
     const issues =
-        monthShifts.flatMap(
+        validationShifts.flatMap(
             (shift) =>
                 validateShift(
                     state,
@@ -168,9 +162,7 @@ function validateDailyPaidMaximums(
     issues: ValidationIssue[],
 ): void {
     const seen = new Set<string>();
-    for (const shift of getMonthShifts(
-        state.shifts, state.selectedYear, state.selectedMonth,
-    )) {
+    for (const shift of getSchedulingValidationShifts(state)) {
         const key = `${shift.employeeId}:${shift.date}`;
         if (seen.has(key)) continue;
         seen.add(key);
@@ -368,14 +360,7 @@ function validateMaximumDaysPerWeek(
     state: PlannerState,
     issues: ValidationIssue[],
 ): void {
-    const relevantShifts =
-        state.shifts.filter(
-            (shift) =>
-                weekIntersectsSelectedMonth(
-                    shift.date,
-                    state,
-                ),
-        );
+    const relevantShifts = getSchedulingValidationShifts(state);
 
     const weeks =
         groupShiftsByWeek(
@@ -431,12 +416,6 @@ function validateWeeklyTargets(
         const summary
         of summaries
     ) {
-        if (
-            summary.partialMonthWeek
-        ) {
-            continue;
-        }
-
         const employee =
             state.employees.find(
                 ({ id }) =>
@@ -505,10 +484,11 @@ function validateCoverage(
     state: PlannerState,
     issues: ValidationIssue[],
 ): void {
-    const gaps =
-        getCoverageGapsForMonth(
-            state,
-        );
+    const { start, end } = getSchedulingValidationRange(state);
+    const gaps = [];
+    for (let date = start; date <= end; date = addDays(date, 1)) {
+        gaps.push(...getCoverageGapsForDate(state, date));
+    }
 
     for (
         const gap
@@ -561,67 +541,20 @@ function groupShiftsByWeek(
     return weeks;
 }
 
-function weekIntersectsSelectedMonth(
-    date: string,
-    state: PlannerState,
-): boolean {
-    if (
-        isDateInMonth(
-            date,
-            state.selectedYear,
-            state.selectedMonth,
-        )
-    ) {
-        return true;
-    }
+function getSchedulingValidationRange(state: PlannerState): { start: string; end: string } {
+    const weekStarts = getCalendarWeekStartsForMonth(state.selectedYear, state.selectedMonth);
+    const start = weekStarts[0]!;
+    return { start, end: addDays(weekStarts[weekStarts.length - 1]!, 6) };
+}
 
-    const weekStart =
-        getWeekStartDate(
-            date,
-        );
+function getSchedulingValidationShifts(state: PlannerState): Shift[] {
+    const { start, end } = getSchedulingValidationRange(state);
+    return state.shifts.filter(({ date }) => date >= start && date <= end);
+}
 
-    for (const dayOfWeek of getOpenOperatingDays(state.storeHours)) {
-        const offset = (dayOfWeek + 6) % 7;
-        const value =
-            new Date(
-                `${weekStart}T00:00:00Z`,
-            );
-
-        value.setUTCDate(
-            value.getUTCDate() +
-                offset,
-        );
-
-        const candidate =
-            [
-                value.getUTCFullYear(),
-                String(
-                    value.getUTCMonth() +
-                        1,
-                ).padStart(
-                    2,
-                    "0",
-                ),
-                String(
-                    value.getUTCDate(),
-                ).padStart(
-                    2,
-                    "0",
-                ),
-            ].join("-");
-
-        if (
-            isDateInMonth(
-                candidate,
-                state.selectedYear,
-                state.selectedMonth,
-            )
-        ) {
-            return true;
-        }
-    }
-
-    return false;
+function addDays(date: string, amount: number): string {
+    const [year, month, day] = date.split("-").map(Number);
+    return new Date(Date.UTC(year, month - 1, day + amount)).toISOString().slice(0, 10);
 }
 
 function isSingleDayEmployee(
