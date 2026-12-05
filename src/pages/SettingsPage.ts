@@ -28,6 +28,10 @@ import {
     isValidBreakPolicy,
     sortBreakPolicyRules,
 } from "../services/breakPolicyService";
+import { MAXIMUM_STANDARD_SHIFT_MINUTES } from "../services/shiftDurationPolicy";
+
+const BREAK_POLICY_STANDARD_SHIFT_INCREMENT_MINUTES = 30;
+const BREAK_POLICY_STANDARD_BREAK_INCREMENT_MINUTES = 5;
 
 const DAYS: Array<{ dayOfWeek: Weekday; label: string }> = [
     { dayOfWeek: 1, label: "Monday" },
@@ -172,31 +176,32 @@ export function renderSettingsPage(
                     <div class="settings-section-heading">
                         <div>
                             <h3>Break policy</h3>
-                            <p>Define inferred break allocation and how scheduled time contributes to contractual hours.</p>
+                            <p>Configure employee breaks and how they count toward contractual hours.</p>
                         </div>
                     </div>
 
                     <fieldset class="break-policy-mode">
-                        <legend>Contractual hours</legend>
+                        <legend>Do breaks count toward contractual hours?</legend>
                         <label>
                             <input type="radio" name="contractualContributionMode" value="include-breaks"
                                 ${breakPolicy.contractualContributionMode === "include-breaks" ? "checked" : ""}>
-                            <span><strong>Include breaks</strong><small>Count the complete scheduled shift toward contractual hours.</small></span>
+                            <span><strong>Yes, include breaks</strong><small>An 8-hour shift with a 1-hour break counts as 8 contractual hours.</small></span>
                         </label>
                         <label>
                             <input type="radio" name="contractualContributionMode" value="exclude-breaks"
                                 ${breakPolicy.contractualContributionMode === "exclude-breaks" ? "checked" : ""}>
-                            <span><strong>Exclude breaks</strong><small>Subtract the allocated break from contractual contribution.</small></span>
+                            <span><strong>No, exclude breaks</strong><small>An 8-hour shift with a 1-hour break counts as 7 contractual hours.</small></span>
                         </label>
                     </fieldset>
 
                     <div class="break-policy-rules-heading">
                         <div>
-                            <h4>Break duration rules</h4>
-                            <p>The greatest qualifying threshold applies. Rules are not cumulative.</p>
+                            <h4>Break rules</h4>
+                            <p>Only the rule with the longest qualifying shift duration applies.</p>
                         </div>
                         <button class="secondary-button" type="button" data-add-break-rule>Add rule</button>
                     </div>
+                    <p class="break-policy-rule-limit" data-break-rule-limit hidden>All standard shift durations are already assigned.</p>
                     <div class="break-policy-rules" data-break-policy-rules>
                         ${breakPolicyRuleRows(breakPolicy.rules)}
                     </div>
@@ -205,11 +210,12 @@ export function renderSettingsPage(
                         <div class="break-preview-heading">
                             <div>
                                 <h4>Calculation preview</h4>
-                                <p>Preview the current unsaved policy before saving.</p>
+                                <p>Test your current break policy.</p>
                             </div>
                             <label>Shift duration
-                                <input type="number" data-preview-duration min="0" max="480" step="1" value="480">
-                                <span>minutes</span>
+                                <select class="duration-select" data-preview-duration>
+                                    ${durationOptionMarkup(standardShiftDurationOptions(480, true), 480)}
+                                </select>
                             </label>
                         </div>
                         <dl data-break-policy-preview></dl>
@@ -230,7 +236,7 @@ export function renderSettingsPage(
         if (!storeHoursBaseline) storeHoursBaseline = formValueSignature(form);
         if (!softRulesBaseline) softRulesBaseline = formValueSignature(softRulesForm);
         if (!automationBaseline) automationBaseline = formValueSignature(automationForm);
-        if (!breakPolicyBaseline) breakPolicyBaseline = formValueSignature(breakPolicyForm);
+        if (!breakPolicyBaseline) breakPolicyBaseline = breakPolicyFormSignature(breakPolicyForm);
         form?.querySelectorAll<HTMLInputElement>('input[type="checkbox"]').forEach((toggle) => {
             toggle.addEventListener("change", () => {
                 const fieldset = toggle.closest<HTMLElement>("[data-store-day]");
@@ -351,34 +357,81 @@ export function renderSettingsPage(
             const preview = breakPolicyForm.querySelector<HTMLElement>("[data-break-policy-preview]");
             const candidate = readBreakPolicy(breakPolicyForm);
             const duration = parsePreviewDuration(
-                breakPolicyForm.querySelector<HTMLInputElement>("[data-preview-duration]")?.value,
+                breakPolicyForm.querySelector<HTMLSelectElement>("[data-preview-duration]")?.value,
             );
             if (!preview) return;
             if (!candidate || duration === null) {
-                preview.innerHTML = `<div class="break-preview-error">Enter a valid policy and a shift duration from 0 to 480 minutes.</div>`;
+                preview.innerHTML = `<div class="break-preview-error">Choose a valid break policy to see the calculation preview.</div>`;
                 return;
             }
             const result = calculateShiftDurations(duration, candidate);
             preview.innerHTML = previewMeasurements(result);
         };
 
-        breakPolicyForm?.addEventListener("input", refreshBreakPolicyPreview);
-        breakPolicyForm?.addEventListener("change", refreshBreakPolicyPreview);
+        const refreshBreakPolicyControls = (): void => {
+            if (!breakPolicyForm) return;
+            const rows = [...breakPolicyForm.querySelectorAll<HTMLElement>("[data-break-rule]")];
+            const thresholds = rows.map((row) => Number(
+                row.querySelector<HTMLSelectElement>('[name="minimumShiftMinutes"]')?.value,
+            ));
+
+            rows.forEach((row, index) => {
+                const thresholdSelect = row.querySelector<HTMLSelectElement>('[name="minimumShiftMinutes"]');
+                const breakSelect = row.querySelector<HTMLSelectElement>('[name="breakMinutes"]');
+                if (!thresholdSelect || !breakSelect) return;
+                const threshold = Number(thresholdSelect.value);
+                const breakMinutes = Number(breakSelect.value);
+                const assignedElsewhere = new Set(thresholds.filter((_, otherIndex) => otherIndex !== index));
+                thresholdSelect.innerHTML = thresholdOptionMarkup(threshold, assignedElsewhere);
+                breakSelect.innerHTML = durationOptionMarkup(
+                    standardBreakDurationOptions(threshold, breakMinutes), breakMinutes,
+                );
+
+                const invalidBreak = Number.isInteger(threshold) && Number.isInteger(breakMinutes) &&
+                    breakMinutes >= threshold;
+                breakSelect.setAttribute("aria-invalid", String(invalidBreak));
+                const error = row.querySelector<HTMLElement>("[data-break-duration-error]");
+                if (error) error.hidden = !invalidBreak;
+                const remove = row.querySelector<HTMLButtonElement>("[data-remove-break-rule]");
+                if (remove) remove.setAttribute(
+                    "aria-label", `Remove break rule for ${formatSettingsDuration(threshold)}`,
+                );
+            });
+
+            const assignedStandardThresholds = new Set(thresholds.filter((value) =>
+                standardShiftDurationOptions().includes(value),
+            ));
+            const add = breakPolicyForm.querySelector<HTMLButtonElement>("[data-add-break-rule]");
+            const limit = breakPolicyForm.querySelector<HTMLElement>("[data-break-rule-limit]");
+            const noStandardThresholdAvailable = firstUnusedStandardThreshold(assignedStandardThresholds) === null;
+            if (add) add.disabled = noStandardThresholdAvailable;
+            if (limit) limit.hidden = !noStandardThresholdAvailable;
+
+            const submit = breakPolicyForm.querySelector<HTMLButtonElement>('button[type="submit"]');
+            if (submit) submit.disabled = readBreakPolicy(breakPolicyForm) === null;
+            refreshBreakPolicyPreview();
+        };
+
+        breakPolicyForm?.addEventListener("change", refreshBreakPolicyControls);
         breakPolicyForm?.querySelector("[data-add-break-rule]")?.addEventListener("click", () => {
             const rules = breakPolicyForm.querySelector<HTMLElement>("[data-break-policy-rules]");
             if (!rules) return;
+            const assigned = new Set([...rules.querySelectorAll<HTMLSelectElement>('[name="minimumShiftMinutes"]')]
+                .map((select) => Number(select.value)));
+            const minimumShiftMinutes = firstUnusedStandardThreshold(assigned);
+            if (minimumShiftMinutes === null) return;
             rules.insertAdjacentHTML("beforeend", breakPolicyRuleRows([{
-                minimumShiftMinutes: 60,
+                minimumShiftMinutes,
                 breakMinutes: 0,
             }]));
-            refreshBreakPolicyPreview();
+            refreshBreakPolicyControls();
         });
         breakPolicyForm?.addEventListener("click", (event) => {
             const target = event.target as HTMLElement;
             const remove = target.closest<HTMLButtonElement>("[data-remove-break-rule]");
             if (!remove) return;
             remove.closest("[data-break-rule]")?.remove();
-            refreshBreakPolicyPreview();
+            refreshBreakPolicyControls();
         });
         breakPolicyForm?.addEventListener("submit", async (event) => {
             event.preventDefault();
@@ -399,7 +452,7 @@ export function renderSettingsPage(
                     breakPolicy: candidate,
                 });
                 breakPolicy = cloneBreakPolicy(candidate);
-                breakPolicyBaseline = formValueSignature(breakPolicyForm);
+                breakPolicyBaseline = breakPolicyFormSignature(breakPolicyForm);
                 if (feedback) feedback.textContent = "Break Policy saved.";
             } catch (error) {
                 if (feedback) feedback.textContent = persistenceMessage(error, "Break Policy could not be saved.");
@@ -407,7 +460,7 @@ export function renderSettingsPage(
                 if (submit) submit.disabled = false;
             }
         });
-        refreshBreakPolicyPreview();
+        refreshBreakPolicyControls();
     }
 
     render();
@@ -416,7 +469,7 @@ export function renderSettingsPage(
         formValueSignature(container.querySelector<HTMLFormElement>("#store-hours-form")) !== storeHoursBaseline ||
         formValueSignature(container.querySelector<HTMLFormElement>("#soft-rules-form")) !== softRulesBaseline ||
         formValueSignature(container.querySelector<HTMLFormElement>("#automation-settings-form")) !== automationBaseline ||
-        formValueSignature(container.querySelector<HTMLFormElement>("#break-policy-form")) !== breakPolicyBaseline;
+        breakPolicyFormSignature(container.querySelector<HTMLFormElement>("#break-policy-form")) !== breakPolicyBaseline;
 
     return {
         hasUnsavedChanges,
@@ -430,31 +483,120 @@ function breakPolicyRuleRows(rules: readonly BreakPolicyRule[]): string {
     return sortBreakPolicyRules(rules).map((rule) => `
         <div class="break-policy-rule" data-break-rule>
             <label>
-                <span>Minimum shift</span>
-                <span class="duration-input"><input type="number" name="minimumShiftMinutes" min="1" max="480"
-                    step="1" value="${rule.minimumShiftMinutes}" required><small>minutes</small></span>
+                <span>Shift duration (at least)</span>
+                <select class="duration-select" name="minimumShiftMinutes" required>
+                    ${thresholdOptionMarkup(rule.minimumShiftMinutes, new Set())}
+                </select>
             </label>
             <label>
-                <span>Allocated break</span>
-                <span class="duration-input"><input type="number" name="breakMinutes" min="0" max="479"
-                    step="1" value="${rule.breakMinutes}" required><small>minutes</small></span>
+                <span>Break duration</span>
+                <select class="duration-select" name="breakMinutes" required>
+                    ${durationOptionMarkup(
+                        standardBreakDurationOptions(rule.minimumShiftMinutes, rule.breakMinutes),
+                        rule.breakMinutes,
+                    )}
+                </select>
+                <small class="break-policy-rule-error" data-break-duration-error hidden>Break duration must be shorter than the qualifying shift duration.</small>
             </label>
-            <button class="secondary-button danger-button" type="button" data-remove-break-rule>Remove</button>
+            <button class="secondary-button danger-button" type="button" data-remove-break-rule
+                aria-label="Remove break rule for ${escapeHtml(formatSettingsDuration(rule.minimumShiftMinutes))}">Remove</button>
         </div>
     `).join("");
 }
 
+export function standardShiftDurationOptions(
+    currentValue?: number,
+    includeZero = false,
+): number[] {
+    const values = Array.from(
+        { length: MAXIMUM_STANDARD_SHIFT_MINUTES / BREAK_POLICY_STANDARD_SHIFT_INCREMENT_MINUTES },
+        (_, index) => (index + 1) * BREAK_POLICY_STANDARD_SHIFT_INCREMENT_MINUTES,
+    );
+    if (includeZero) values.unshift(0);
+    if (currentValue !== undefined && Number.isInteger(currentValue) && currentValue >= (includeZero ? 0 : 1) &&
+        currentValue <= MAXIMUM_STANDARD_SHIFT_MINUTES && !values.includes(currentValue)) {
+        values.push(currentValue);
+    }
+    return values.sort((left, right) => left - right);
+}
+
+export function standardBreakDurationOptions(threshold: number, currentValue?: number): number[] {
+    const values: number[] = [];
+    if (Number.isInteger(threshold) && threshold > 0) {
+        for (let minutes = 0; minutes < threshold; minutes += BREAK_POLICY_STANDARD_BREAK_INCREMENT_MINUTES) {
+            values.push(minutes);
+        }
+    }
+    if (currentValue !== undefined && Number.isInteger(currentValue) && currentValue >= 0 &&
+        currentValue < MAXIMUM_STANDARD_SHIFT_MINUTES && !values.includes(currentValue)) {
+        values.push(currentValue);
+    }
+    return values.sort((left, right) => left - right);
+}
+
+export function firstUnusedStandardThreshold(assigned: ReadonlySet<number>): number | null {
+    return standardShiftDurationOptions().find((minutes) => !assigned.has(minutes)) ?? null;
+}
+
+export function formatSettingsDuration(minutes: number): string {
+    const hours = Math.floor(minutes / 60);
+    const remainder = minutes % 60;
+    if (hours === 0) return `${remainder} minute${remainder === 1 ? "" : "s"}`;
+    const hoursLabel = `${hours} hour${hours === 1 ? "" : "s"}`;
+    return remainder === 0 ? hoursLabel : `${hoursLabel} ${remainder} min`;
+}
+
+function durationOptionMarkup(values: readonly number[], selected: number): string {
+    return values.map((minutes) => `<option value="${minutes}" ${minutes === selected ? "selected" : ""}>${
+        escapeHtml(formatSettingsDuration(minutes))
+    }</option>`).join("");
+}
+
+function thresholdOptionMarkup(selected: number, assignedElsewhere: ReadonlySet<number>): string {
+    return standardShiftDurationOptions(selected).map((minutes) =>
+        `<option value="${minutes}" ${minutes === selected ? "selected" : ""} ${
+            minutes !== selected && assignedElsewhere.has(minutes) ? "disabled" : ""
+        }>${escapeHtml(formatSettingsDuration(minutes))}</option>`,
+    ).join("");
+}
+
 function readBreakPolicy(form: HTMLFormElement): BreakPolicy | null {
+    const input = readBreakPolicyFormInput(form);
+    return parseBreakPolicyInput(input.contractualContributionMode, input.rules);
+}
+
+interface BreakPolicySettingsInput {
+    readonly contractualContributionMode: string | undefined;
+    readonly rules: ReadonlyArray<{
+        readonly minimumShiftMinutes: string | undefined;
+        readonly breakMinutes: string | undefined;
+    }>;
+    readonly previewDuration?: string;
+}
+
+function readBreakPolicyFormInput(form: HTMLFormElement): BreakPolicySettingsInput {
     const data = new FormData(form);
-    return parseBreakPolicyInput(
-        typeof data.get("contractualContributionMode") === "string"
+    return {
+        contractualContributionMode: typeof data.get("contractualContributionMode") === "string"
             ? String(data.get("contractualContributionMode"))
             : undefined,
-        [...form.querySelectorAll<HTMLElement>("[data-break-rule]")].map((row) => ({
-            minimumShiftMinutes: row.querySelector<HTMLInputElement>('[name="minimumShiftMinutes"]')?.value,
-            breakMinutes: row.querySelector<HTMLInputElement>('[name="breakMinutes"]')?.value,
+        rules: [...form.querySelectorAll<HTMLElement>("[data-break-rule]")].map((row) => ({
+            minimumShiftMinutes: row.querySelector<HTMLSelectElement>('[name="minimumShiftMinutes"]')?.value,
+            breakMinutes: row.querySelector<HTMLSelectElement>('[name="breakMinutes"]')?.value,
         })),
-    );
+        previewDuration: form.querySelector<HTMLSelectElement>("[data-preview-duration]")?.value,
+    };
+}
+
+function breakPolicyFormSignature(form: HTMLFormElement | null): string {
+    return form ? breakPolicySettingsSignature(readBreakPolicyFormInput(form)) : "";
+}
+
+export function breakPolicySettingsSignature(input: BreakPolicySettingsInput): string {
+    return JSON.stringify({
+        contractualContributionMode: input.contractualContributionMode,
+        rules: input.rules,
+    });
 }
 
 export function parseBreakPolicyInput(
@@ -504,10 +646,7 @@ function previewMeasurements(result: ReturnType<typeof calculateShiftDurations>)
 }
 
 function formatDuration(minutes: number): string {
-    const hours = Math.floor(minutes / 60);
-    const remainder = minutes % 60;
-    if (hours === 0) return `${remainder} minutes`;
-    return remainder === 0 ? `${hours} hour${hours === 1 ? "" : "s"}` : `${hours}h ${remainder}m`;
+    return formatSettingsDuration(minutes);
 }
 
 function persistenceMessage(error: unknown, fallback: string): string {
