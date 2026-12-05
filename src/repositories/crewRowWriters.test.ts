@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { employeeToRow } from "./crewRowWriters";
+import { employeeToRow, settingsToRow } from "./crewRowWriters";
 import type { Employee } from "../types/planning";
+import { DEFAULT_BREAK_POLICY } from "../services/breakPolicyService";
+import { DEFAULT_SOFT_RULE_SETTINGS } from "../services/softRulesService";
+import { DEFAULT_STORE_HOURS } from "../services/storeHoursService";
 
 const BUSINESS_ID = "20000000-0000-4000-8000-000000000001";
 
@@ -22,5 +25,34 @@ describe("canonical employee row writing", () => {
     it.each([true, false])("persists allowOvertime=%s explicitly", (allowOvertime) => {
         expect(employeeToRow(BUSINESS_ID, employee(allowOvertime)))
             .toMatchObject({ allow_overtime: allowOvertime });
+    });
+});
+
+describe("canonical business settings row writing", () => {
+    it("persists the break policy without dropping unrelated settings", () => {
+        expect(settingsToRow(BUSINESS_ID, {
+            storeHours: DEFAULT_STORE_HOURS,
+            softRules: DEFAULT_SOFT_RULE_SETTINGS,
+            minimumAutomatedShiftMinutes: 120,
+            breakPolicy: DEFAULT_BREAK_POLICY,
+        })).toEqual({
+            business_id: BUSINESS_ID,
+            store_hours: DEFAULT_STORE_HOURS,
+            soft_rules: DEFAULT_SOFT_RULE_SETTINGS,
+            minimum_automated_shift_minutes: 120,
+            break_policy: DEFAULT_BREAK_POLICY,
+        });
+    });
+
+    it("rejects malformed break policy writes", () => {
+        expect(() => settingsToRow(BUSINESS_ID, {
+            storeHours: DEFAULT_STORE_HOURS,
+            softRules: DEFAULT_SOFT_RULE_SETTINGS,
+            minimumAutomatedShiftMinutes: 120,
+            breakPolicy: {
+                contractualContributionMode: "include-breaks",
+                rules: [{ minimumShiftMinutes: 60, breakMinutes: 60 }],
+            },
+        })).toThrow("Cannot persist an invalid business settings.");
     });
 });

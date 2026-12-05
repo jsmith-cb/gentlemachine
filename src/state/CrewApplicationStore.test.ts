@@ -7,6 +7,7 @@ import type {
 import type { Employee, Shift, VacationPeriod } from "../types/planning";
 import { DEFAULT_SOFT_RULE_SETTINGS } from "../services/softRulesService";
 import { DEFAULT_STORE_HOURS } from "../services/storeHoursService";
+import { DEFAULT_BREAK_POLICY } from "../services/breakPolicyService";
 import { CrewApplicationStore } from "./CrewApplicationStore";
 
 const WORKSPACE: CrewWorkspaceData = {
@@ -19,6 +20,7 @@ const WORKSPACE: CrewWorkspaceData = {
         storeHours: DEFAULT_STORE_HOURS,
         softRules: DEFAULT_SOFT_RULE_SETTINGS,
         minimumAutomatedShiftMinutes: 120,
+        breakPolicy: DEFAULT_BREAK_POLICY,
     },
 };
 
@@ -120,6 +122,7 @@ describe("CrewApplicationStore", () => {
             storeHours: DEFAULT_STORE_HOURS,
             softRules: { oneWeekendOffPerMonth: true },
             minimumAutomatedShiftMinutes: 240,
+            breakPolicy: DEFAULT_BREAK_POLICY,
         };
 
         await store.saveEmployee(employee);

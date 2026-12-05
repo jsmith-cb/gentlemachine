@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SOFT_RULE_SETTINGS } from "../services/softRulesService";
 import { DEFAULT_STORE_HOURS } from "../services/storeHoursService";
+import { DEFAULT_BREAK_POLICY } from "../services/breakPolicyService";
 import { mapCanonicalWorkspaceRows } from "./crewRowMappers";
 
 const BUSINESS_ID = "20000000-0000-4000-8000-000000000001";
@@ -45,6 +46,7 @@ function canonicalRows() {
             store_hours: DEFAULT_STORE_HOURS,
             soft_rules: DEFAULT_SOFT_RULE_SETTINGS,
             minimum_automated_shift_minutes: 120,
+            break_policy: DEFAULT_BREAK_POLICY,
         },
     };
 }
@@ -72,6 +74,7 @@ describe("canonical Crew row mapping", () => {
                 storeHours: DEFAULT_STORE_HOURS,
                 softRules: DEFAULT_SOFT_RULE_SETTINGS,
                 minimumAutomatedShiftMinutes: 120,
+                breakPolicy: DEFAULT_BREAK_POLICY,
             },
         });
     });
@@ -98,6 +101,17 @@ describe("canonical Crew row mapping", () => {
 
         expect(() => mapCanonicalWorkspaceRows(BUSINESS_ID, rows))
             .toThrow("business_settings.minimum_automated_shift_minutes is invalid");
+    });
+
+    it("rejects a malformed break policy instead of inventing a fallback", () => {
+        const rows = canonicalRows();
+        rows.settings.break_policy = {
+            contractualContributionMode: "include-breaks",
+            rules: [{ minimumShiftMinutes: 300, breakMinutes: 300 }],
+        };
+
+        expect(() => mapCanonicalWorkspaceRows(BUSINESS_ID, rows))
+            .toThrow("business_settings.break_policy is invalid");
     });
 
     it("rejects rows outside the authorized business", () => {

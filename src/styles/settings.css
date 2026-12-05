@@ -151,6 +151,179 @@
     margin-top: 28px;
 }
 
+.break-policy-settings {
+    margin-top: 28px;
+}
+
+.break-policy-mode {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin: 0;
+    padding: 20px 24px;
+    border: 0;
+}
+
+.break-policy-mode legend {
+    width: 100%;
+    margin-bottom: 12px;
+    color: var(--color-text-strong);
+    font-weight: 800;
+}
+
+.break-policy-mode label {
+    display: flex;
+    gap: 12px;
+    padding: 16px;
+    background: var(--color-surface-subtle);
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    cursor: pointer;
+}
+
+.break-policy-mode label:has(input:checked) {
+    background: var(--color-surface-selected);
+    border-color: var(--color-primary-border);
+    box-shadow: 0 0 0 2px var(--color-primary-soft);
+}
+
+.break-policy-mode input {
+    margin-top: 3px;
+    accent-color: var(--color-primary);
+}
+
+.break-policy-mode span {
+    display: grid;
+    gap: 5px;
+}
+
+.break-policy-mode small,
+.break-policy-rules-heading p,
+.break-preview-heading p {
+    color: var(--color-text-muted);
+}
+
+.break-policy-rules-heading,
+.break-preview-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    padding: 18px 24px;
+    border-top: 1px solid var(--color-border);
+}
+
+.break-policy-rules-heading h4,
+.break-policy-rules-heading p,
+.break-preview-heading h4,
+.break-preview-heading p {
+    margin: 0;
+}
+
+.break-policy-rules-heading p,
+.break-preview-heading p {
+    margin-top: 4px;
+}
+
+.break-policy-rule {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(180px, 1fr)) auto;
+    align-items: end;
+    gap: 14px;
+    padding: 14px 24px;
+    border-top: 1px solid var(--color-border-subtle);
+}
+
+.break-policy-rule label {
+    display: grid;
+    gap: 6px;
+    color: var(--color-text-muted);
+    font-size: .78rem;
+    font-weight: 750;
+}
+
+.duration-input {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.duration-input input,
+.break-preview-heading input {
+    width: 100%;
+    min-height: 42px;
+    padding: 8px 10px;
+    color: var(--color-text-strong);
+    background: var(--color-surface-subtle);
+    border: 1px solid var(--color-border-control);
+    border-radius: 8px;
+}
+
+.break-policy-preview {
+    margin: 20px 24px;
+    overflow: hidden;
+    background: var(--color-surface-subtle);
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+}
+
+.break-preview-heading {
+    padding: 16px;
+    border-top: 0;
+    border-bottom: 1px solid var(--color-border);
+}
+
+.break-preview-heading label {
+    display: grid;
+    grid-template-columns: minmax(100px, 130px) auto;
+    align-items: center;
+    gap: 4px 8px;
+    color: var(--color-text-muted);
+    font-size: .76rem;
+    font-weight: 750;
+}
+
+.break-preview-heading label > input {
+    grid-row: 2;
+}
+
+.break-preview-heading label > span {
+    grid-row: 2;
+}
+
+.break-policy-preview dl {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    margin: 0;
+}
+
+.break-policy-preview dl > div {
+    padding: 16px;
+}
+
+.break-policy-preview dl > div + div {
+    border-left: 1px solid var(--color-border);
+}
+
+.break-policy-preview dt {
+    color: var(--color-text-muted);
+    font-size: .72rem;
+    font-weight: 750;
+}
+
+.break-policy-preview dd {
+    margin: 6px 0 0;
+    color: var(--color-text-strong);
+    font-size: 1.05rem;
+    font-weight: 800;
+}
+
+.break-preview-error {
+    grid-column: 1 / -1;
+    padding: 16px;
+    color: var(--color-danger);
+}
+
 .soft-rule-option {
     display: flex;
     align-items: flex-start;
@@ -207,6 +380,26 @@
 }
 
 @media (max-width: 760px) {
+    .break-policy-mode,
+    .break-policy-preview dl {
+        grid-template-columns: 1fr;
+    }
+
+    .break-policy-rule {
+        grid-template-columns: 1fr;
+    }
+
+    .break-policy-preview dl > div + div {
+        border-top: 1px solid var(--color-border);
+        border-left: 0;
+    }
+
+    .break-preview-heading,
+    .break-policy-rules-heading {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
     .soft-rule-option:has(.automation-duration-select) {
         flex-direction: column;
     }

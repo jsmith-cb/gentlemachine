@@ -3,6 +3,7 @@ import { isValidMaximumPaidMinutesPerDayOverride } from "../services/shiftRules"
 import { isValidSoftRuleSettings } from "../services/softRulesService";
 import { isValidStoreHours } from "../services/storeHoursService";
 import { isValidMinimumAutomatedShiftMinutes } from "../services/automationSettingsService";
+import { cloneBreakPolicy, isValidBreakPolicy } from "../services/breakPolicyService";
 import { isValidVacationPeriod } from "../services/vacationService";
 import type { Employee, Shift, VacationPeriod } from "../types/planning";
 import type { CrewBusinessSettings } from "./CrewRepository";
@@ -72,7 +73,8 @@ export function settingsToRow(
     settings: CrewBusinessSettings,
 ): Record<string, unknown> {
     if (!isValidStoreHours(settings.storeHours) || !isValidSoftRuleSettings(settings.softRules) ||
-        !isValidMinimumAutomatedShiftMinutes(settings.minimumAutomatedShiftMinutes)) {
+        !isValidMinimumAutomatedShiftMinutes(settings.minimumAutomatedShiftMinutes) ||
+        !isValidBreakPolicy(settings.breakPolicy)) {
         invalid("business settings");
     }
     return {
@@ -80,6 +82,7 @@ export function settingsToRow(
         store_hours: structuredClone(settings.storeHours),
         soft_rules: structuredClone(settings.softRules),
         minimum_automated_shift_minutes: settings.minimumAutomatedShiftMinutes,
+        break_policy: cloneBreakPolicy(settings.breakPolicy),
     };
 }
 

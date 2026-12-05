@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { DEFAULT_SOFT_RULE_SETTINGS } from "../services/softRulesService";
 import { DEFAULT_STORE_HOURS } from "../services/storeHoursService";
+import { DEFAULT_BREAK_POLICY } from "../services/breakPolicyService";
 import { SupabaseCrewRepository } from "./SupabaseCrewRepository";
 
 const BUSINESS_ID = "20000000-0000-4000-8000-000000000001";
@@ -32,6 +33,7 @@ function createLoadClient(settings: unknown = {
     store_hours: DEFAULT_STORE_HOURS,
     soft_rules: DEFAULT_SOFT_RULE_SETTINGS,
     minimum_automated_shift_minutes: 120,
+    break_policy: DEFAULT_BREAK_POLICY,
 }) {
     const queries = new Map<string, FakeQuery>();
     const values: Record<string, unknown> = {

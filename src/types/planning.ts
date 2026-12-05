@@ -18,6 +18,18 @@ export interface SoftRuleSettings {
     oneWeekendOffPerMonth: boolean;
 }
 
+export type ContractualContributionMode = "include-breaks" | "exclude-breaks";
+
+export interface BreakPolicyRule {
+    minimumShiftMinutes: number;
+    breakMinutes: number;
+}
+
+export interface BreakPolicy {
+    contractualContributionMode: ContractualContributionMode;
+    rules: BreakPolicyRule[];
+}
+
 export interface EmployeeAvailability {
     days: number[];
     earliestStart?: string;

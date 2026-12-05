@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 
-select plan(64);
+select plan(93);
 
 select has_table('public', 'businesses', 'businesses exists');
 select has_table('public', 'business_memberships', 'business_memberships exists');
@@ -14,6 +14,10 @@ select has_table('public', 'business_settings', 'business_settings exists');
 select has_column(
     'public', 'business_settings', 'minimum_automated_shift_minutes',
     'business settings has a canonical minimum automated shift duration'
+);
+select has_column(
+    'public', 'business_settings', 'break_policy',
+    'business settings has a canonical break policy'
 );
 select has_column(
     'public', 'employees', 'allow_overtime',
@@ -231,6 +235,75 @@ select throws_ok(
     null,
     'minimum automated shift duration must use 30-minute increments within its range'
 );
+select is(
+    (select break_policy->>'contractualContributionMode' from public.business_settings),
+    'include-breaks',
+    'existing and newly inserted settings include breaks in contractual hours by default'
+);
+select is(
+    (select jsonb_array_length(break_policy->'rules') from public.business_settings),
+    4,
+    'the canonical default policy contains the four established break thresholds'
+);
+select lives_ok(
+    $$ update public.business_settings set break_policy = '{"contractualContributionMode":"exclude-breaks","rules":[]}'::jsonb $$,
+    'manager may persist an empty valid break policy for their business'
+);
+select throws_ok(
+    $$ update public.business_settings set break_policy = '{"contractualContributionMode":"include-breaks","rules":[{"minimumShiftMinutes":300,"breakMinutes":15},{"minimumShiftMinutes":300,"breakMinutes":30}]}'::jsonb $$,
+    '23514', null,
+    'database rejects duplicate break thresholds'
+);
+
+create function pg_temp.break_policy_constraint_accepts(candidate jsonb)
+returns boolean
+language plpgsql
+as $$
+begin
+    update public.business_settings set break_policy = candidate;
+    return true;
+exception
+    when check_violation then return false;
+end;
+$$;
+
+select ok(
+    not pg_temp.break_policy_constraint_accepts(candidate),
+    description
+)
+from (values
+    ('{"rules":[]}'::jsonb, 'break-policy CHECK rejects a missing contractual mode'),
+    ('{"contractualContributionMode":null,"rules":[]}'::jsonb, 'break-policy CHECK rejects a null contractual mode'),
+    ('{"contractualContributionMode":"unsupported","rules":[]}'::jsonb, 'break-policy CHECK rejects an unsupported contractual mode'),
+    ('{"contractualContributionMode":"include-breaks"}'::jsonb, 'break-policy CHECK rejects missing rules'),
+    ('{"contractualContributionMode":"include-breaks","rules":null}'::jsonb, 'break-policy CHECK rejects null rules'),
+    ('{"contractualContributionMode":"include-breaks","rules":{}}'::jsonb, 'break-policy CHECK rejects non-array rules'),
+    ('{"contractualContributionMode":"include-breaks","rules":[{"breakMinutes":15}]}'::jsonb, 'break-policy CHECK rejects a missing threshold'),
+    ('{"contractualContributionMode":"include-breaks","rules":[{"minimumShiftMinutes":300}]}'::jsonb, 'break-policy CHECK rejects a missing break duration'),
+    ('{"contractualContributionMode":"include-breaks","rules":[{"minimumShiftMinutes":null,"breakMinutes":15}]}'::jsonb, 'break-policy CHECK rejects a null threshold'),
+    ('{"contractualContributionMode":"include-breaks","rules":[{"minimumShiftMinutes":300,"breakMinutes":null}]}'::jsonb, 'break-policy CHECK rejects a null break duration'),
+    ('{"contractualContributionMode":"include-breaks","rules":[30]}'::jsonb, 'break-policy CHECK rejects a non-object rule'),
+    ('{"contractualContributionMode":"include-breaks","rules":[{"minimumShiftMinutes":300.5,"breakMinutes":15}]}'::jsonb, 'break-policy CHECK rejects a fractional threshold'),
+    ('{"contractualContributionMode":"include-breaks","rules":[{"minimumShiftMinutes":300,"breakMinutes":15.5}]}'::jsonb, 'break-policy CHECK rejects a fractional break duration'),
+    ('{"contractualContributionMode":"include-breaks","rules":[{"minimumShiftMinutes":0,"breakMinutes":0}]}'::jsonb, 'break-policy CHECK rejects a threshold below range'),
+    ('{"contractualContributionMode":"include-breaks","rules":[{"minimumShiftMinutes":481,"breakMinutes":15}]}'::jsonb, 'break-policy CHECK rejects a threshold above range'),
+    ('{"contractualContributionMode":"include-breaks","rules":[{"minimumShiftMinutes":300,"breakMinutes":-1}]}'::jsonb, 'break-policy CHECK rejects a negative break duration'),
+    ('{"contractualContributionMode":"include-breaks","rules":[{"minimumShiftMinutes":300,"breakMinutes":300}]}'::jsonb, 'break-policy CHECK rejects a break equal to its threshold'),
+    ('{"contractualContributionMode":"include-breaks","rules":[{"minimumShiftMinutes":300,"breakMinutes":301}]}'::jsonb, 'break-policy CHECK rejects a break greater than its threshold')
+) as malformed(candidate, description);
+
+select ok(
+    pg_temp.break_policy_constraint_accepts(candidate),
+    description
+)
+from (values
+    ('{"contractualContributionMode":"include-breaks","rules":[]}'::jsonb, 'break-policy CHECK accepts include-breaks mode and an empty collection'),
+    ('{"contractualContributionMode":"exclude-breaks","rules":[]}'::jsonb, 'break-policy CHECK accepts exclude-breaks mode'),
+    ('{"contractualContributionMode":"include-breaks","rules":[{"minimumShiftMinutes":300,"breakMinutes":0}]}'::jsonb, 'break-policy CHECK accepts an explicit zero-minute break'),
+    ('{"contractualContributionMode":"include-breaks","rules":[{"minimumShiftMinutes":480,"breakMinutes":60},{"minimumShiftMinutes":300,"breakMinutes":15}]}'::jsonb, 'break-policy CHECK accepts valid unordered rules'),
+    ('{"contractualContributionMode":"include-breaks","rules":[{"minimumShiftMinutes":300.0,"breakMinutes":15.0}]}'::jsonb, 'break-policy CHECK accepts numerically integral JSON values'),
+    ('{"contractualContributionMode":"include-breaks","rules":[{"minimumShiftMinutes":300,"breakMinutes":15},{"minimumShiftMinutes":360,"breakMinutes":30},{"minimumShiftMinutes":420,"breakMinutes":45},{"minimumShiftMinutes":480,"breakMinutes":60}]}'::jsonb, 'break-policy CHECK accepts the canonical default policy')
+) as valid(candidate, description);
 
 select throws_ok(
     $$

@@ -1,4 +1,5 @@
 import type {
+    BreakPolicy,
     Employee,
     Shift,
     SoftRuleSettings,
@@ -16,6 +17,7 @@ export interface CrewBusinessSettings {
     readonly storeHours: StoreHours;
     readonly softRules: SoftRuleSettings;
     readonly minimumAutomatedShiftMinutes: number;
+    readonly breakPolicy: BreakPolicy;
 }
 
 export interface CrewWorkspaceData {

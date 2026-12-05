@@ -1,8 +1,9 @@
 import { getPaidShiftMinutes, getShiftDurationMinutes } from "./hoursService";
+import { MAXIMUM_STANDARD_SHIFT_MINUTES } from "./shiftDurationPolicy";
 import type { Employee, Shift } from "../types/planning";
 
 /** Standard shift ceiling until an explicit overtime policy exists. */
-export const MAXIMUM_STANDARD_SHIFT_MINUTES = 8 * 60;
+export { MAXIMUM_STANDARD_SHIFT_MINUTES } from "./shiftDurationPolicy";
 export const DEFAULT_MAXIMUM_PAID_MINUTES_PER_DAY = 8 * 60;
 export const DAILY_MAXIMUM_INCREMENT_MINUTES = 30;
 

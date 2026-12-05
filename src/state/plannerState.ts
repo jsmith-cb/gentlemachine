@@ -1,6 +1,7 @@
 import { DEFAULT_STORE_HOURS } from "../services/storeHoursService";
 import { DEFAULT_SOFT_RULE_SETTINGS } from "../services/softRulesService";
 import { DEFAULT_MINIMUM_AUTOMATED_SHIFT_MINUTES } from "../services/automationSettingsService";
+import { DEFAULT_BREAK_POLICY } from "../services/breakPolicyService";
 
 import type {
     BreakRule,
@@ -16,22 +17,7 @@ import type {
 export const STORE_HOURS: StoreHours = DEFAULT_STORE_HOURS;
 
 export const BREAK_RULES: BreakRule[] = [
-    {
-        minimumShiftMinutes: 8 * 60,
-        breakMinutes: 60,
-    },
-    {
-        minimumShiftMinutes: 7 * 60,
-        breakMinutes: 45,
-    },
-    {
-        minimumShiftMinutes: 6 * 60,
-        breakMinutes: 30,
-    },
-    {
-        minimumShiftMinutes: 5 * 60,
-        breakMinutes: 15,
-    },
+    ...DEFAULT_BREAK_POLICY.rules.map((rule) => ({ ...rule })).reverse(),
 ];
 
 const MONDAY_TO_SATURDAY = [
