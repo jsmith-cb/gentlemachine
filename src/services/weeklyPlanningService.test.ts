@@ -184,6 +184,28 @@ describe("weekly employee drag-to-create", () => {
         });
     });
 
+    it("reports no shortfall when a sub-minimum balance fits on an existing worked day", () => {
+        const state = createInitialPlannerState([
+            { id: "existing", employeeId: "a", date: "2026-10-12", start: "10:30", end: "12:30" },
+        ]);
+        state.minimumScheduledMinutesPerDay = 2 * 60;
+        state.employees = [{
+            ...state.employees[0]!, weeklyTargetMinutes: 3 * 60, maxDaysPerWeek: 1,
+            maximumScheduledMinutesPerDay: 3 * 60,
+            availability: { days: [1], earliestStart: "10:30", latestEnd: "15:30" },
+        }];
+
+        const balance = getWeeklyEmployeeSchedulingBalance(state, "a", "2026-10-12");
+
+        expect(balance).toMatchObject({
+            remainingMinutes: 60,
+            existingWorkdayCapacityMinutes: 60,
+            automatedCapacityMinutes: 60,
+            suggestedShiftMinutes: 60,
+            projectedShortfallMinutes: 0,
+        });
+    });
+
     it("counts fragmented additional-day capacity as separate blocks without adding another day", () => {
         const plan = estimateWeeklyCapacityPlan([
             { existingWorkday: false, capacity: 4 * 60, blockCapacities: [2 * 60, 2 * 60] },

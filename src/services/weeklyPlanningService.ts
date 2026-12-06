@@ -217,9 +217,12 @@ export function getWeeklyEmployeeSchedulingBalance(
     const availableCapacityMinutes = existingWorkdayCapacityMinutes + additionalWorkdayCapacityMinutes;
     const automatedCapacityMinutes = [...capacityPlan.existingDays, ...capacityPlan.allowedAdditionalDays]
         .reduce((total, { capacity }) => total + capacity, 0);
+    const shortfallCapacityMinutes = remainingMinutes >= minimumScheduledMinutesPerDay
+        ? automatedCapacityMinutes
+        : capacityPlan.existingDays.reduce((total, { capacity }) => total + capacity, 0);
     const plannedShiftBlocks = capacityPlan.plannedShiftBlocks;
     const plannedWorkingDays = remainingMinutes === 0 ? 0 : capacityPlan.plannedAdditionalDays.length;
-    const feasibleAutomatedMinutes = Math.min(remainingMinutes, automatedCapacityMinutes);
+    const feasibleAutomatedMinutes = Math.min(remainingMinutes, shortfallCapacityMinutes);
     const minimumRecommendedMinutes = capacityPlan.existingDays.length > 0
         ? SCHEDULING_INCREMENT_MINUTES
         : minimumScheduledMinutesPerDay;
@@ -250,12 +253,7 @@ export function getWeeklyEmployeeSchedulingBalance(
         additionalWorkdayCapacityMinutes,
         availableCapacityMinutes,
         automatedCapacityMinutes,
-        projectedShortfallMinutes: Math.max(
-            0,
-            remainingMinutes - (remainingMinutes >= minimumScheduledMinutesPerDay
-                ? automatedCapacityMinutes
-                : 0),
-        ),
+        projectedShortfallMinutes: Math.max(0, remainingMinutes - feasibleAutomatedMinutes),
         automationUnavailableReason,
     };
 }
