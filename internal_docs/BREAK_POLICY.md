@@ -37,7 +37,7 @@ The Settings calculation preview uses this service directly.
 
 The canonical value is stored in `business_settings.break_policy` as JSONB. The database supplies the approved default to existing and new settings rows and enforces the structural and numeric invariants. Repository writes and hydration validate the same domain shape. A malformed persisted value fails workspace hydration; Crew does not invent a fallback.
 
-Business Settings saves remain aggregate writes and preserve Store Hours, Soft Rules, scheduling automation, and break policy together. Existing RLS keeps the value within the authorized business tenant.
+Business Settings saves remain aggregate writes and preserve Store Hours, Soft Rules, the business scheduling policy, and break policy together. Existing RLS keeps the value within the authorized business tenant.
 
 ## Current scheduling boundary
 

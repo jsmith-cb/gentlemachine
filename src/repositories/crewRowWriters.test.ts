@@ -33,13 +33,15 @@ describe("canonical business settings row writing", () => {
         expect(settingsToRow(BUSINESS_ID, {
             storeHours: DEFAULT_STORE_HOURS,
             softRules: DEFAULT_SOFT_RULE_SETTINGS,
-            minimumAutomatedShiftMinutes: 120,
+            minimumScheduledMinutesPerDay: 120,
+            maximumScheduledMinutesPerDay: 480,
             breakPolicy: DEFAULT_BREAK_POLICY,
         })).toEqual({
             business_id: BUSINESS_ID,
             store_hours: DEFAULT_STORE_HOURS,
             soft_rules: DEFAULT_SOFT_RULE_SETTINGS,
-            minimum_automated_shift_minutes: 120,
+            minimum_scheduled_minutes_per_day: 120,
+            maximum_scheduled_minutes_per_day: 480,
             break_policy: DEFAULT_BREAK_POLICY,
         });
     });
@@ -48,11 +50,22 @@ describe("canonical business settings row writing", () => {
         expect(() => settingsToRow(BUSINESS_ID, {
             storeHours: DEFAULT_STORE_HOURS,
             softRules: DEFAULT_SOFT_RULE_SETTINGS,
-            minimumAutomatedShiftMinutes: 120,
+            minimumScheduledMinutesPerDay: 120,
+            maximumScheduledMinutesPerDay: 480,
             breakPolicy: {
                 contractualContributionMode: "include-breaks",
                 rules: [{ minimumShiftMinutes: 60, breakMinutes: 60 }],
             },
+        })).toThrow("Cannot persist an invalid business settings.");
+    });
+
+    it("rejects an automation minimum above its maximum", () => {
+        expect(() => settingsToRow(BUSINESS_ID, {
+            storeHours: DEFAULT_STORE_HOURS,
+            softRules: DEFAULT_SOFT_RULE_SETTINGS,
+            minimumScheduledMinutesPerDay: 480,
+            maximumScheduledMinutesPerDay: 240,
+            breakPolicy: DEFAULT_BREAK_POLICY,
         })).toThrow("Cannot persist an invalid business settings.");
     });
 });

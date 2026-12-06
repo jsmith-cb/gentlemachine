@@ -1,6 +1,9 @@
 import { DEFAULT_STORE_HOURS } from "../services/storeHoursService";
 import { DEFAULT_SOFT_RULE_SETTINGS } from "../services/softRulesService";
-import { DEFAULT_MINIMUM_AUTOMATED_SHIFT_MINUTES } from "../services/automationSettingsService";
+import {
+    DEFAULT_MAXIMUM_SCHEDULED_MINUTES_PER_DAY,
+    DEFAULT_MINIMUM_SCHEDULED_MINUTES_PER_DAY,
+} from "../services/schedulingPolicyService";
 import { DEFAULT_BREAK_POLICY } from "../services/breakPolicyService";
 
 import type {
@@ -114,7 +117,8 @@ export function createInitialPlannerState(
     providedStoreHours: StoreHours = DEFAULT_STORE_HOURS,
     providedSoftRules: SoftRuleSettings = DEFAULT_SOFT_RULE_SETTINGS,
     providedSicknesses: SicknessPeriod[] = [],
-    minimumAutomatedShiftMinutes = DEFAULT_MINIMUM_AUTOMATED_SHIFT_MINUTES,
+    minimumScheduledMinutesPerDay = DEFAULT_MINIMUM_SCHEDULED_MINUTES_PER_DAY,
+    maximumScheduledMinutesPerDay = DEFAULT_MAXIMUM_SCHEDULED_MINUTES_PER_DAY,
 ): PlannerState {
     const now = new Date();
 
@@ -123,7 +127,8 @@ export function createInitialPlannerState(
         selectedMonth: now.getMonth() + 1,
         storeHours: providedStoreHours,
         softRules: providedSoftRules,
-        minimumAutomatedShiftMinutes,
+        minimumScheduledMinutesPerDay,
+        maximumScheduledMinutesPerDay,
         employees: providedEmployees ?? EMPLOYEES,
         shifts: providedShifts ?? [],
         vacations: providedVacations ?? [],

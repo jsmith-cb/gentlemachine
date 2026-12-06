@@ -82,7 +82,7 @@ describe("sickness shift validation", () => {
     });
 });
 
-describe("standard shift duration validation", () => {
+describe("business daily scheduling boundaries", () => {
     it("allows an eight-hour shift", () => {
         const state = createInitialPlannerState();
         const issues = validateShift(state, {
@@ -93,7 +93,7 @@ describe("standard shift duration validation", () => {
             end: "18:30",
         });
 
-        expect(issues.some(({ message }) => message.includes("exceed 8 hours"))).toBe(false);
+        expect(issues.some(({ message }) => message.includes("Maximum is"))).toBe(false);
     });
 
     it("rejects a shift longer than eight hours", () => {
@@ -104,18 +104,20 @@ describe("standard shift duration validation", () => {
             date: "2026-09-07",
             start: "10:30",
             end: "19:00",
-        });
+        }, false, "2026-01-01");
 
         expect(issues).toContainEqual(expect.objectContaining({
             severity: "error",
-            category: "shift",
-            message: "Shift cannot exceed 8 hours.",
+            category: "hours",
+            message: expect.stringContaining("Maximum is 8:00"),
         }));
     });
 
-    it("allows manually created and resized shifts below the automated minimum", () => {
+    it("allows incremental short drafts but blocks saving an undersized worked day", () => {
         const state = createInitialPlannerState();
-        state.minimumAutomatedShiftMinutes = 4 * 60;
+        state.selectedYear = 2026;
+        state.selectedMonth = 9;
+        state.minimumScheduledMinutesPerDay = 4 * 60;
         const short = {
             id: "manual-short", employeeId: "a", date: "2026-09-07",
             start: "10:30", end: "11:30",
@@ -124,19 +126,19 @@ describe("standard shift duration validation", () => {
         expect(validateShift(state, short).some(({ severity }) => severity === "error")).toBe(false);
         state.shifts = [{ ...short, end: "15:30" }];
         expect(validateShift(state, short).some(({ severity }) => severity === "error")).toBe(false);
-        expect(validatePlannerState({ ...state, shifts: [short] }).some(({ severity, date }) =>
+        expect(validatePlannerState({ ...state, shifts: [short] }, "2026-01-01").some(({ severity, date }) =>
             severity === "error" && date === short.date,
-        )).toBe(false);
+        )).toBe(true);
     });
 });
 
-describe("employee maximum paid hours per day", () => {
-    function dailyState(maximumPaidMinutesPerDay?: number) {
+describe("employee maximum scheduled hours per day", () => {
+    function dailyState(maximumScheduledMinutesPerDay?: number) {
         const state = createInitialPlannerState();
         state.selectedYear = 2026;
         state.selectedMonth = 9;
         state.employees = [{
-            ...state.employees[0]!, maximumPaidMinutesPerDay,
+            ...state.employees[0]!, maximumScheduledMinutesPerDay,
         }];
         return state;
     }
@@ -147,13 +149,13 @@ describe("employee maximum paid hours per day", () => {
             { id: "morning", employeeId: "a", date: "2026-09-07", start: "10:30", end: "14:30" },
             { id: "afternoon", employeeId: "a", date: "2026-09-07", start: "15:00", end: "19:00" },
         ];
-        expect(validatePlannerState(state).some(({ message }) =>
-            message.includes("paid hours on this day"),
+        expect(validatePlannerState(state, "2026-01-01").some(({ message }) =>
+            message.includes("scheduled hours on this day"),
         )).toBe(false);
 
         state.shifts[1] = { ...state.shifts[1]!, end: "18:30" };
-        expect(validatePlannerState(state).some(({ message }) =>
-            message.includes("paid hours on this day"),
+        expect(validatePlannerState(state, "2026-01-01").some(({ message }) =>
+            message.includes("scheduled hours on this day"),
         )).toBe(false);
     });
 
@@ -163,36 +165,36 @@ describe("employee maximum paid hours per day", () => {
             { id: "morning", employeeId: "a", date: "2026-09-07", start: "10:30", end: "14:30" },
             { id: "afternoon", employeeId: "a", date: "2026-09-07", start: "15:00", end: "19:30" },
         ];
-        expect(validatePlannerState(state)).toContainEqual(expect.objectContaining({
+        expect(validatePlannerState(state, "2026-01-01")).toContainEqual(expect.objectContaining({
             severity: "error", category: "hours", employeeId: "a",
-            message: expect.stringContaining("8:30 paid hours"),
+            message: expect.stringContaining("8:30 scheduled hours"),
         }));
     });
 
-    it("uses paid time after breaks instead of raw shift span", () => {
+    it("uses full scheduled span without inferred break deductions", () => {
         const state = dailyState(5.5 * 60);
         state.shifts = [{
             id: "break-adjusted", employeeId: "a", date: "2026-09-07",
             start: "10:30", end: "16:30",
         }];
-        expect(validatePlannerState(state).some(({ message }) =>
-            message.includes("paid hours on this day"),
-        )).toBe(false);
+        expect(validatePlannerState(state, "2026-01-01").some(({ message }) =>
+            message.includes("scheduled hours on this day"),
+        )).toBe(true);
     });
 
     it("applies employee-specific overrides while retaining the eight-hour default", () => {
         const state = createInitialPlannerState();
         state.selectedYear = 2026; state.selectedMonth = 9;
         state.employees = [
-            { ...state.employees[0]!, maximumPaidMinutesPerDay: 4 * 60 },
-            { ...state.employees[1]!, maximumPaidMinutesPerDay: undefined },
+            { ...state.employees[0]!, maximumScheduledMinutesPerDay: 4 * 60 },
+            { ...state.employees[1]!, maximumScheduledMinutesPerDay: undefined },
         ];
         state.shifts = [
             { id: "a", employeeId: "a", date: "2026-09-07", start: "10:30", end: "15:30" },
             { id: "b", employeeId: "b", date: "2026-09-07", start: "10:30", end: "15:30" },
         ];
-        const issues = validatePlannerState(state).filter(({ message }) =>
-            message.includes("paid hours on this day"),
+        const issues = validatePlannerState(state, "2026-01-01").filter(({ message }) =>
+            message.includes("scheduled hours on this day"),
         );
         expect(issues).toHaveLength(1);
         expect(issues[0]?.employeeId).toBe("a");
@@ -355,9 +357,9 @@ describe("cross-month scheduling validation scope", () => {
         expect(decemberIssues).toEqual(expect.arrayContaining([
             expect.objectContaining({ date: "2026-12-01", category: "availability" }),
             expect.objectContaining({ date: "2026-12-02", message: expect.stringContaining("vacation") }),
-            expect.objectContaining({ date: "2026-12-03", message: expect.stringContaining("paid hours") }),
+            expect.objectContaining({ date: "2026-12-03", message: expect.stringContaining("scheduled hours") }),
             expect.objectContaining({ weekStart: "2026-11-30", message: expect.stringContaining("works 4 days") }),
-            expect.objectContaining({ weekStart: "2026-11-30", message: expect.stringContaining("weekly target") }),
+            expect.objectContaining({ weekStart: "2026-11-30", message: expect.stringContaining("contractual working hours") }),
             expect.objectContaining({ date: "2026-12-04", category: "coverage" }),
         ]));
     });
@@ -439,7 +441,7 @@ describe("cross-month scheduling validation scope", () => {
 
         const resized = { ...base, shifts: [{ ...base.shifts[0]!, end: "19:00" }] };
         expect(issuesForWeek(resized, "2026-11-30", "2026-12-06")).toContainEqual(
-            expect.objectContaining({ date: "2026-11-30", message: "Shift cannot exceed 8 hours." }),
+            expect.objectContaining({ date: "2026-11-30", message: expect.stringContaining("Maximum is 8:00") }),
         );
 
         const deleted = { ...base, shifts: [] };

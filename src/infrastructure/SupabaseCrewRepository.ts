@@ -28,7 +28,7 @@ export class SupabaseCrewRepository implements CrewRepository {
                     .eq("id", this.businessId)
                     .maybeSingle(),
                 this.client.from("employees")
-                    .select("id, business_id, employee_number, status, first_name, last_name, email, telephone_number, weekly_target_minutes, allow_overtime, maximum_paid_minutes_per_day, max_days_per_week, availability")
+                    .select("id, business_id, employee_number, status, first_name, last_name, email, telephone_number, weekly_target_minutes, allow_overtime, maximum_scheduled_minutes_per_day, max_days_per_week, availability")
                     .eq("business_id", this.businessId)
                     .order("created_at"),
                 this.client.from("shifts")
@@ -46,7 +46,7 @@ export class SupabaseCrewRepository implements CrewRepository {
                     .select("id, business_id, employee_id, start_date, end_date")
                     .eq("business_id", this.businessId).order("start_date").order("id"),
                 this.client.from("business_settings")
-                    .select("business_id, store_hours, soft_rules, minimum_automated_shift_minutes, break_policy")
+                    .select("business_id, store_hours, soft_rules, minimum_scheduled_minutes_per_day, maximum_scheduled_minutes_per_day, break_policy")
                     .eq("business_id", this.businessId)
                     .maybeSingle(),
             ]);

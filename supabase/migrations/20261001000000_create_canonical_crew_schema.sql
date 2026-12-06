@@ -23,10 +23,10 @@ create table public.employees (
     email text,
     telephone_number text,
     weekly_target_minutes integer not null check (weekly_target_minutes >= 0),
-    maximum_paid_minutes_per_day integer check (
-        maximum_paid_minutes_per_day >= 30
-        and maximum_paid_minutes_per_day <= 8 * 60
-        and maximum_paid_minutes_per_day % 30 = 0
+    maximum_scheduled_minutes_per_day integer check (
+        maximum_scheduled_minutes_per_day >= 30
+        and maximum_scheduled_minutes_per_day <= 480
+        and maximum_scheduled_minutes_per_day % 30 = 0
     ),
     max_days_per_week integer not null check (max_days_per_week between 1 and 7),
     availability jsonb not null check (jsonb_typeof(availability) = 'object'),

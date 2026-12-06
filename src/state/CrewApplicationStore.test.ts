@@ -19,7 +19,8 @@ const WORKSPACE: CrewWorkspaceData = {
     settings: {
         storeHours: DEFAULT_STORE_HOURS,
         softRules: DEFAULT_SOFT_RULE_SETTINGS,
-        minimumAutomatedShiftMinutes: 120,
+        minimumScheduledMinutesPerDay: 120,
+        maximumScheduledMinutesPerDay: 480,
         breakPolicy: DEFAULT_BREAK_POLICY,
     },
 };
@@ -121,7 +122,8 @@ describe("CrewApplicationStore", () => {
         const settings: CrewBusinessSettings = {
             storeHours: DEFAULT_STORE_HOURS,
             softRules: { oneWeekendOffPerMonth: true },
-            minimumAutomatedShiftMinutes: 240,
+            minimumScheduledMinutesPerDay: 240,
+            maximumScheduledMinutesPerDay: 480,
             breakPolicy: DEFAULT_BREAK_POLICY,
         };
 

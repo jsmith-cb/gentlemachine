@@ -21,11 +21,9 @@ import { overlapsVacation } from "./vacationService";
 import { overlapsSickness } from "./sicknessService";
 import { activeEmployees } from "./teamService";
 import {
-    exceedsEmployeeDailyPaidMaximum,
-    exceedsMaximumStandardShift,
-    getEmployeePaidMinutesForDate,
-    getEffectiveMaximumPaidMinutesPerDay,
-    MAXIMUM_STANDARD_SHIFT_MINUTES,
+    exceedsEmployeeDailyScheduledMaximum,
+    getEmployeeScheduledMinutesForDate,
+    getEffectiveMaximumScheduledMinutesPerDay,
     shiftsWithCandidate,
 } from "./shiftRules";
 import { getOperatingHoursForDate } from "./storeHoursService";
@@ -70,7 +68,7 @@ export function validateShift(
         today,
     );
 
-    if (!existingShift) validateDailyPaidMaximum(
+    if (!existingShift && shift.date >= today) validateDailyScheduledMaximum(
         state, shift, shiftsWithCandidate(state.shifts, shift), issues,
     );
 
@@ -198,7 +196,7 @@ export function validatePlannerState(
         issues,
     );
 
-    validateDailyPaidMaximums(state, issues);
+    validateDailySchedulingBoundaries(state, issues, today);
 
     validateWeeklyTargets(
         state,
@@ -215,35 +213,53 @@ export function validatePlannerState(
     return issues;
 }
 
-function validateDailyPaidMaximum(
+function validateDailyScheduledMaximum(
     state: PlannerState,
     shift: Shift,
     shifts: readonly Shift[],
     issues: ValidationIssue[],
 ): void {
     const employee = state.employees.find(({ id }) => id === shift.employeeId);
-    if (!employee || !exceedsEmployeeDailyPaidMaximum(employee, shifts, shift.date)) return;
-    const total = getEmployeePaidMinutesForDate(shifts, employee.id, shift.date);
+    if (!employee || !exceedsEmployeeDailyScheduledMaximum(
+        employee, shifts, shift.date, state.maximumScheduledMinutesPerDay,
+    )) return;
+    const total = getEmployeeScheduledMinutesForDate(shifts, employee.id, shift.date);
     issues.push({
         severity: "error",
         category: "hours",
-        message: `${employeeFullName(employee)} has ${formatDuration(total)} paid hours on this day. ` +
-            `Maximum is ${formatDuration(getEffectiveMaximumPaidMinutesPerDay(employee))}.`,
+        message: `${employeeFullName(employee)} has ${formatDuration(total)} scheduled hours on this day. ` +
+            `Maximum is ${formatDuration(getEffectiveMaximumScheduledMinutesPerDay(
+                employee, state.maximumScheduledMinutesPerDay,
+            ))}.`,
         employeeId: employee.id,
         date: shift.date,
     });
 }
 
-function validateDailyPaidMaximums(
+function validateDailySchedulingBoundaries(
     state: PlannerState,
     issues: ValidationIssue[],
+    today: string,
 ): void {
     const seen = new Set<string>();
     for (const shift of getSchedulingValidationShifts(state)) {
         const key = `${shift.employeeId}:${shift.date}`;
-        if (seen.has(key)) continue;
+        if (seen.has(key) || shift.date < today) continue;
         seen.add(key);
-        validateDailyPaidMaximum(state, shift, state.shifts, issues);
+        validateDailyScheduledMaximum(state, shift, state.shifts, issues);
+        const total = getEmployeeScheduledMinutesForDate(state.shifts, shift.employeeId, shift.date);
+        if (total > 0 && total < state.minimumScheduledMinutesPerDay) {
+            const employee = state.employees.find(({ id }) => id === shift.employeeId);
+            if (!employee) continue;
+            issues.push({
+                severity: "error",
+                category: "hours",
+                message: `${employeeFullName(employee)} has ${formatDuration(total)} scheduled hours on this day. ` +
+                    `Minimum is ${formatDuration(state.minimumScheduledMinutesPerDay)}.`,
+                employeeId: employee.id,
+                date: shift.date,
+            });
+        }
     }
 }
 
@@ -298,15 +314,6 @@ function validateShiftTime(
         });
     }
 
-    if (exceedsMaximumStandardShift(shift)) {
-        issues.push({
-            severity: "error",
-            category: "shift",
-            message: `Shift cannot exceed ${MAXIMUM_STANDARD_SHIFT_MINUTES / 60} hours.`,
-            employeeId: shift.employeeId,
-            date: shift.date,
-        });
-    }
 }
 
 function validateEmployeeAvailability(

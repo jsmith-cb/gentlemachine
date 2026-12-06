@@ -71,7 +71,8 @@ export function generateDraftForEmptyPlanningWeek(state: PlannerState, weekStart
         state.shifts,
         state.softRules,
         state.sicknesses,
-        state.minimumAutomatedShiftMinutes,
+        state.minimumScheduledMinutesPerDay,
+        state.maximumScheduledMinutesPerDay,
     );
 
     if (shifts.length === 0) {
@@ -186,7 +187,8 @@ export function renderPlannerPage(
         [...canonical.shifts], [...canonical.employees], [...canonical.vacations],
         canonical.settings.storeHours, canonical.settings.softRules,
         [...canonical.sicknesses],
-        canonical.settings.minimumAutomatedShiftMinutes,
+        canonical.settings.minimumScheduledMinutesPerDay,
+        canonical.settings.maximumScheduledMinutesPerDay,
     );
 
     let editorMode:

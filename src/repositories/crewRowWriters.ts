@@ -1,8 +1,10 @@
 import { hasValidAvailabilityHours } from "../services/availabilityService";
-import { isValidMaximumPaidMinutesPerDayOverride } from "../services/shiftRules";
 import { isValidSoftRuleSettings } from "../services/softRulesService";
 import { isValidStoreHours } from "../services/storeHoursService";
-import { isValidMinimumAutomatedShiftMinutes } from "../services/automationSettingsService";
+import {
+    isValidBusinessSchedulingPolicy,
+    isValidSchedulingBoundary,
+} from "../services/schedulingPolicyService";
 import { cloneBreakPolicy, isValidBreakPolicy } from "../services/breakPolicyService";
 import { isValidVacationPeriod } from "../services/vacationService";
 import type { Employee, Shift, VacationPeriod } from "../types/planning";
@@ -16,8 +18,8 @@ export function employeeToRow(businessId: string, employee: Employee): Record<st
         typeof employee.allowOvertime !== "boolean" ||
         !Number.isInteger(employee.maxDaysPerWeek) || employee.maxDaysPerWeek < 1 ||
         employee.maxDaysPerWeek > 7 || !isValidAvailability(employee.availability) ||
-        (employee.maximumPaidMinutesPerDay !== undefined &&
-            !isValidMaximumPaidMinutesPerDayOverride(employee.maximumPaidMinutesPerDay))) {
+        (employee.maximumScheduledMinutesPerDay !== undefined &&
+            !isValidSchedulingBoundary(employee.maximumScheduledMinutesPerDay))) {
         invalid("employee");
     }
 
@@ -32,7 +34,7 @@ export function employeeToRow(businessId: string, employee: Employee): Record<st
         telephone_number: employee.telephoneNumber ?? null,
         weekly_target_minutes: employee.weeklyTargetMinutes,
         allow_overtime: employee.allowOvertime,
-        maximum_paid_minutes_per_day: employee.maximumPaidMinutesPerDay ?? null,
+        maximum_scheduled_minutes_per_day: employee.maximumScheduledMinutesPerDay ?? null,
         max_days_per_week: employee.maxDaysPerWeek,
         availability: structuredClone(employee.availability),
     };
@@ -73,7 +75,10 @@ export function settingsToRow(
     settings: CrewBusinessSettings,
 ): Record<string, unknown> {
     if (!isValidStoreHours(settings.storeHours) || !isValidSoftRuleSettings(settings.softRules) ||
-        !isValidMinimumAutomatedShiftMinutes(settings.minimumAutomatedShiftMinutes) ||
+        !isValidBusinessSchedulingPolicy(
+            settings.minimumScheduledMinutesPerDay,
+            settings.maximumScheduledMinutesPerDay,
+        ) ||
         !isValidBreakPolicy(settings.breakPolicy)) {
         invalid("business settings");
     }
@@ -81,7 +86,8 @@ export function settingsToRow(
         business_id: businessId,
         store_hours: structuredClone(settings.storeHours),
         soft_rules: structuredClone(settings.softRules),
-        minimum_automated_shift_minutes: settings.minimumAutomatedShiftMinutes,
+        minimum_scheduled_minutes_per_day: settings.minimumScheduledMinutesPerDay,
+        maximum_scheduled_minutes_per_day: settings.maximumScheduledMinutesPerDay,
         break_policy: cloneBreakPolicy(settings.breakPolicy),
     };
 }

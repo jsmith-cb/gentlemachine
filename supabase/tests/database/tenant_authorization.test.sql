@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 
-select plan(93);
+select plan(109);
 
 select has_table('public', 'businesses', 'businesses exists');
 select has_table('public', 'business_memberships', 'business_memberships exists');
@@ -12,8 +12,12 @@ select has_table('public', 'shifts', 'shifts exists');
 select has_table('public', 'vacations', 'vacations exists');
 select has_table('public', 'business_settings', 'business_settings exists');
 select has_column(
-    'public', 'business_settings', 'minimum_automated_shift_minutes',
-    'business settings has a canonical minimum automated shift duration'
+    'public', 'business_settings', 'minimum_scheduled_minutes_per_day',
+    'business settings has a canonical minimum daily scheduling boundary'
+);
+select has_column(
+    'public', 'business_settings', 'maximum_scheduled_minutes_per_day',
+    'business settings has a canonical maximum daily scheduling boundary'
 );
 select has_column(
     'public', 'business_settings', 'break_policy',
@@ -216,24 +220,99 @@ select is((select count(*) from public.shifts), 2::bigint, 'manager A reads only
 select is((select count(*) from public.vacations), 1::bigint, 'manager A reads only Business A vacations');
 select is((select count(*) from public.business_settings), 1::bigint, 'manager A reads only Business A settings');
 select is(
-    (select minimum_automated_shift_minutes from public.business_settings),
+    (select minimum_scheduled_minutes_per_day from public.business_settings),
     120,
     'existing and newly inserted settings receive the 120-minute default'
 );
+select is(
+    (select maximum_scheduled_minutes_per_day from public.business_settings),
+    480,
+    'existing and newly inserted settings receive the 480-minute maximum default'
+);
 select lives_ok(
-    $$ update public.business_settings set minimum_automated_shift_minutes = 240 $$,
-    'manager may update the canonical minimum automated shift duration'
+    $$ update public.business_settings set minimum_scheduled_minutes_per_day = 240 $$,
+    'manager may update the canonical minimum daily scheduling boundary'
 );
 select is(
-    (select minimum_automated_shift_minutes from public.business_settings),
+    (select minimum_scheduled_minutes_per_day from public.business_settings),
     240,
-    'updated minimum automated shift duration is retrievable'
+    'updated minimum daily scheduling boundary is retrievable'
+);
+select lives_ok(
+    $$ update public.business_settings set maximum_scheduled_minutes_per_day = 240 $$,
+    'maximum daily scheduling boundary may equal the configured minimum'
+);
+select is(
+    (select maximum_scheduled_minutes_per_day from public.business_settings),
+    240,
+    'updated maximum daily scheduling boundary is retrievable'
+);
+select lives_ok(
+    $$ update public.business_settings set maximum_scheduled_minutes_per_day = 480 $$,
+    'maximum daily scheduling boundary may exceed the configured minimum'
 );
 select throws_ok(
-    $$ update public.business_settings set minimum_automated_shift_minutes = 45 $$,
+    $$ update public.business_settings set maximum_scheduled_minutes_per_day = 210 $$,
     '23514',
     null,
-    'minimum automated shift duration must use 30-minute increments within its range'
+    'maximum daily scheduling boundary cannot be shorter than its minimum'
+);
+select throws_ok(
+    $$ update public.business_settings set maximum_scheduled_minutes_per_day = 45 $$,
+    '23514',
+    null,
+    'maximum daily scheduling boundary must use 30-minute increments'
+);
+select throws_ok(
+    $$ update public.business_settings set maximum_scheduled_minutes_per_day = 510 $$,
+    '23514',
+    null,
+    'maximum daily scheduling boundary cannot exceed eight hours'
+);
+select throws_ok(
+    $$ update public.business_settings set maximum_scheduled_minutes_per_day = null $$,
+    '23502',
+    null,
+    'maximum daily scheduling boundary is required'
+);
+select throws_ok(
+    $$ update public.business_settings set minimum_scheduled_minutes_per_day = 45 $$,
+    '23514',
+    null,
+    'minimum daily scheduling boundary must use 30-minute increments within its range'
+);
+select lives_ok(
+    $$ update public.employees set maximum_scheduled_minutes_per_day = 300 where employee_number = 'A-1' $$,
+    'employee maximum may be a more restrictive value within the business policy'
+);
+select throws_ok(
+    $$ update public.employees set maximum_scheduled_minutes_per_day = 210 where employee_number = 'A-1' $$,
+    '23514', null,
+    'employee maximum cannot be shorter than the business minimum'
+);
+select throws_ok(
+    $$ update public.employees set maximum_scheduled_minutes_per_day = 510 where employee_number = 'A-1' $$,
+    '23514', null,
+    'employee maximum cannot exceed the business maximum'
+);
+select throws_ok(
+    $$ update public.business_settings set minimum_scheduled_minutes_per_day = 330 $$,
+    '23514', null,
+    'business minimum cannot invalidate an explicit employee maximum'
+);
+select throws_ok(
+    $$ update public.business_settings set maximum_scheduled_minutes_per_day = 270 $$,
+    '23514', null,
+    'business maximum cannot invalidate an explicit employee maximum'
+);
+select lives_ok(
+    $$ update public.business_settings set minimum_scheduled_minutes_per_day = 300, maximum_scheduled_minutes_per_day = 300 $$,
+    'business boundaries may equal an explicit employee maximum'
+);
+select lives_ok(
+    $$ update public.employees set maximum_scheduled_minutes_per_day = null where employee_number = 'A-1';
+       update public.business_settings set minimum_scheduled_minutes_per_day = 120, maximum_scheduled_minutes_per_day = 480 $$,
+    'employee may return to inheritance and the business may restore default boundaries'
 );
 select is(
     (select break_policy->>'contractualContributionMode' from public.business_settings),

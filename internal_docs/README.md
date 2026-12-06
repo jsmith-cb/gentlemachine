@@ -5,7 +5,7 @@
 - [Employee access and absence architecture](architecture/EMPLOYEE_ACCESS_AND_ABSENCE.md)
 - [Schedule behavior](SCHEDULE_BEHAVIOR.md)
 - [Schedule export behavior](SCHEDULE_EXPORT_BEHAVIOR.md)
-- [Scheduling automation](SCHEDULING_AUTOMATION.md)
+- [Business scheduling policy](SCHEDULING_AUTOMATION.md)
 - [Employee overtime](EMPLOYEE_OVERTIME.md)
 - [Break policy](BREAK_POLICY.md)
 

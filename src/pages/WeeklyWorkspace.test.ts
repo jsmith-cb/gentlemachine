@@ -178,7 +178,7 @@ describe("Weekly workspace", () => {
         const state = createInitialPlannerState([]);
         state.employees = [{
             ...state.employees[0]!, weeklyTargetMinutes: 20 * 60, maxDaysPerWeek: 5,
-            maximumPaidMinutesPerDay: 8 * 60,
+            maximumScheduledMinutesPerDay: 8 * 60,
             availability: { days: [1, 2, 3, 4, 5, 6], earliestStart: "10:30", latestEnd: "20:30" },
         }];
 
@@ -196,7 +196,7 @@ describe("Weekly workspace", () => {
         ]);
         state.employees = [{
             ...state.employees[0]!, weeklyTargetMinutes: 4 * 60, maxDaysPerWeek: 1,
-            maximumPaidMinutesPerDay: 8 * 60,
+            maximumScheduledMinutesPerDay: 8 * 60,
             availability: { days: [1], earliestStart: "10:30", latestEnd: "18:30" },
         }];
 

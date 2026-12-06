@@ -11,7 +11,7 @@ import { employeeSelectOptions } from "../services/employeeIdentity";
 import { activeEmployees, createTeamMemberDraft, deactivateTeamMember } from "../services/teamService";
 import { hasValidAvailabilityHours } from "../services/availabilityService";
 import { isValidVacationPeriod, overlapsVacation } from "../services/vacationService";
-import { isValidMaximumPaidMinutesPerDayOverride } from "../services/shiftRules";
+import { isValidEmployeeMaximumScheduledMinutesPerDay } from "../services/schedulingPolicyService";
 
 import type { Employee, PlannerState } from "../types/planning";
 import {
@@ -67,6 +67,8 @@ export function renderEmployeePlanningPage(
         [...canonical.shifts], [...canonical.employees], [...canonical.vacations],
         canonical.settings.storeHours, canonical.settings.softRules,
         [...canonical.sicknesses],
+        canonical.settings.minimumScheduledMinutesPerDay,
+        canonical.settings.maximumScheduledMinutesPerDay,
     );
 
     newEmployeeDraft = null;
@@ -152,9 +154,9 @@ export function renderEmployeePlanningPage(
             (hours) => Boolean(hours?.earliestStart || hours?.latestEnd),
         );
         const targetHours = (selectedEmployee.weeklyTargetMinutes / 60).toFixed(1);
-        const maximumHoursPerDay = selectedEmployee.maximumPaidMinutesPerDay === undefined
+        const maximumHoursPerDay = selectedEmployee.maximumScheduledMinutesPerDay === undefined
             ? ""
-            : (selectedEmployee.maximumPaidMinutesPerDay / 60).toFixed(1);
+            : (selectedEmployee.maximumScheduledMinutesPerDay / 60).toFixed(1);
         const employeeVacations = state.vacations
             .filter((period) => period.employeeId === selectedEmployee.id)
             .sort((a, b) => a.startDate.localeCompare(b.startDate));
@@ -287,9 +289,11 @@ export function renderEmployeePlanningPage(
                     <div class="form-group">
                         <label for="emp-maximum-hours-per-day">Maximum hours per day</label>
                         <input type="number" id="emp-maximum-hours-per-day" name="maximumHoursPerDay"
-                            value="${maximumHoursPerDay}" step="0.5" min="0.5" max="8"
-                            placeholder="8" />
-                        <small>Leave blank to use Crew's default maximum of 8 paid hours.</small>
+                            value="${maximumHoursPerDay}" step="0.5"
+                            min="${state.minimumScheduledMinutesPerDay / 60}"
+                            max="${state.maximumScheduledMinutesPerDay / 60}"
+                            placeholder="${state.maximumScheduledMinutesPerDay / 60}" />
+                        <small>Leave blank to inherit the business maximum of ${formatMinutes(state.maximumScheduledMinutesPerDay)}. An Employee maximum may only be more restrictive.</small>
                     </div>
 
                     <div class="form-group">
@@ -668,14 +672,20 @@ export function renderEmployeePlanningPage(
             const maximumHoursPerDay = maximumHoursPerDayValue === ""
                 ? undefined
                 : parseFloat(maximumHoursPerDayValue);
-            const maximumPaidMinutesPerDay = maximumHoursPerDay === undefined
+            const maximumScheduledMinutesPerDay = maximumHoursPerDay === undefined
                 ? undefined
                 : maximumHoursPerDay * 60;
             const maxDays = parseInt(maxDaysSelect?.value ?? "5", 10);
 
-            if (maximumPaidMinutesPerDay !== undefined &&
-                !isValidMaximumPaidMinutesPerDayOverride(maximumPaidMinutesPerDay)) {
-                if (saveStatus) saveStatus.textContent = "Maximum hours per day must be between 0.5 and 8 hours in 30-minute increments, or left blank.";
+            if (maximumScheduledMinutesPerDay !== undefined &&
+                !isValidEmployeeMaximumScheduledMinutesPerDay(
+                    maximumScheduledMinutesPerDay,
+                    state.minimumScheduledMinutesPerDay,
+                    state.maximumScheduledMinutesPerDay,
+                )) {
+                if (saveStatus) saveStatus.textContent = `Maximum hours per day must be between ${formatMinutes(
+                    state.minimumScheduledMinutesPerDay,
+                )} and ${formatMinutes(state.maximumScheduledMinutesPerDay)} in 30-minute increments, or left blank.`;
                 return;
             }
 
@@ -712,7 +722,7 @@ export function renderEmployeePlanningPage(
                 telephoneNumber,
                 weeklyTargetMinutes: Math.round(targetHoursNum * 60),
                 allowOvertime: allowOvertimeInput.checked,
-                maximumPaidMinutesPerDay,
+                maximumScheduledMinutesPerDay,
                 maxDaysPerWeek: maxDays,
                 availability: updatedAvailability,
             };

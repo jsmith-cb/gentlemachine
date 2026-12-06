@@ -17,7 +17,7 @@ function employee(id: string, status: Employee["status"] = "active"): Employee {
         lastName: "Crew",
         weeklyTargetMinutes: 0,
         allowOvertime: true,
-        maximumPaidMinutesPerDay: 8 * 60,
+        maximumScheduledMinutesPerDay: 8 * 60,
         maxDaysPerWeek: 5,
         availability: { days: [1, 2, 3, 4, 5] },
     };

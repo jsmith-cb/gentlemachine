@@ -17,11 +17,12 @@ import {
 import type { PageChangeGuard } from "../components/UnsavedChanges";
 import type { CrewApplicationStore } from "../state/CrewApplicationStore";
 import {
-    isValidMinimumAutomatedShiftMinutes,
-    MAXIMUM_AUTOMATED_SHIFT_MINUTES,
-    MINIMUM_AUTOMATED_SHIFT_MINUTES,
-    AUTOMATED_SHIFT_INCREMENT_MINUTES,
-} from "../services/automationSettingsService";
+    isValidBusinessSchedulingPolicy,
+    isValidEmployeeMaximumScheduledMinutesPerDay,
+    MAXIMUM_SCHEDULING_BOUNDARY_MINUTES,
+    MINIMUM_SCHEDULING_BOUNDARY_MINUTES,
+    SCHEDULING_BOUNDARY_INCREMENT_MINUTES,
+} from "../services/schedulingPolicyService";
 import {
     calculateShiftDurations,
     cloneBreakPolicy,
@@ -60,7 +61,8 @@ export function renderSettingsPage(
     const canonical = applicationStore.getReadyData();
     let storeHours = cloneStoreHours(canonical.settings.storeHours);
     let softRules = structuredClone(canonical.settings.softRules);
-    let minimumAutomatedShiftMinutes = canonical.settings.minimumAutomatedShiftMinutes;
+    let minimumScheduledMinutesPerDay = canonical.settings.minimumScheduledMinutesPerDay;
+    let maximumScheduledMinutesPerDay = canonical.settings.maximumScheduledMinutesPerDay;
     let breakPolicy = cloneBreakPolicy(canonical.settings.breakPolicy);
     let storeHoursBaseline = "";
     let softRulesBaseline = "";
@@ -148,27 +150,41 @@ export function renderSettingsPage(
                 <form class="store-hours-settings" id="automation-settings-form">
                     <div class="settings-section-heading">
                         <div>
-                            <h3>Scheduling Automation</h3>
-                            <p>Control the shifts Crew may create or recommend automatically.</p>
+                            <h3>Daily scheduling boundaries</h3>
+                            <p>Set the shortest and longest total scheduled time for an Employee on a worked day.</p>
                         </div>
                     </div>
                     <label class="soft-rule-option">
                         <span>
-                            <strong>Minimum automated shift duration</strong>
-                            <small>This applies to generated and automatically recommended shifts. Managers may still enter shorter shifts manually.</small>
+                            <strong>Minimum hours per day</strong>
+                            <small>Combined shifts for an Employee must reach this total on any day they work.</small>
                         </span>
-                        <select class="automation-duration-select" name="minimumAutomatedShiftMinutes" required>
+                        <select class="automation-duration-select" name="minimumScheduledMinutesPerDay" required>
                             ${Array.from(
-                                { length: (MAXIMUM_AUTOMATED_SHIFT_MINUTES - MINIMUM_AUTOMATED_SHIFT_MINUTES) /
-                                    AUTOMATED_SHIFT_INCREMENT_MINUTES + 1 },
-                                (_, index) => MINIMUM_AUTOMATED_SHIFT_MINUTES +
-                                    index * AUTOMATED_SHIFT_INCREMENT_MINUTES,
-                            ).map((minutes) => `<option value="${minutes}" ${minutes === minimumAutomatedShiftMinutes ? "selected" : ""}>${formatDuration(minutes)}</option>`).join("")}
+                                { length: (MAXIMUM_SCHEDULING_BOUNDARY_MINUTES - MINIMUM_SCHEDULING_BOUNDARY_MINUTES) /
+                                    SCHEDULING_BOUNDARY_INCREMENT_MINUTES + 1 },
+                                (_, index) => MINIMUM_SCHEDULING_BOUNDARY_MINUTES +
+                                    index * SCHEDULING_BOUNDARY_INCREMENT_MINUTES,
+                            ).map((minutes) => `<option value="${minutes}" ${minutes === minimumScheduledMinutesPerDay ? "selected" : ""}>${formatDuration(minutes)}</option>`).join("")}
+                        </select>
+                    </label>
+                    <label class="soft-rule-option">
+                        <span>
+                            <strong>Maximum hours per day</strong>
+                            <small>Employees inherit this limit unless Team contains a more restrictive Employee maximum.</small>
+                        </span>
+                        <select class="automation-duration-select" name="maximumScheduledMinutesPerDay" required>
+                            ${Array.from(
+                                { length: (MAXIMUM_SCHEDULING_BOUNDARY_MINUTES - MINIMUM_SCHEDULING_BOUNDARY_MINUTES) /
+                                    SCHEDULING_BOUNDARY_INCREMENT_MINUTES + 1 },
+                                (_, index) => MINIMUM_SCHEDULING_BOUNDARY_MINUTES +
+                                    index * SCHEDULING_BOUNDARY_INCREMENT_MINUTES,
+                            ).map((minutes) => `<option value="${minutes}" ${minutes === maximumScheduledMinutesPerDay ? "selected" : ""}>${formatDuration(minutes)}</option>`).join("")}
                         </select>
                     </label>
                     <div class="settings-actions">
                         <p class="settings-feedback" role="status"></p>
-                        <button class="primary-button" type="submit">Save Scheduling Automation</button>
+                        <button class="primary-button" type="submit">Save Daily Boundaries</button>
                     </div>
                 </form>
 
@@ -277,7 +293,8 @@ export function renderSettingsPage(
                 await applicationStore.saveBusinessSettings({
                     storeHours: candidate,
                     softRules,
-                    minimumAutomatedShiftMinutes,
+                    minimumScheduledMinutesPerDay,
+                    maximumScheduledMinutesPerDay,
                     breakPolicy,
                 });
                 storeHours = cloneStoreHours(candidate);
@@ -307,7 +324,8 @@ export function renderSettingsPage(
                     await applicationStore.saveBusinessSettings({
                         storeHours,
                         softRules: candidate,
-                        minimumAutomatedShiftMinutes,
+                        minimumScheduledMinutesPerDay,
+                        maximumScheduledMinutesPerDay,
                         breakPolicy,
                     });
                     softRules = structuredClone(candidate);
@@ -321,31 +339,75 @@ export function renderSettingsPage(
             },
         );
 
+        const refreshAutomationValidation = (clearValidFeedback = true): boolean => {
+            if (!automationForm) return false;
+            const data = new FormData(automationForm);
+            const candidateMinimum = Number(data.get("minimumScheduledMinutesPerDay"));
+            const candidateMaximum = Number(data.get("maximumScheduledMinutesPerDay"));
+            const conflictingEmployees = canonical.employees.filter((employee) =>
+                employee.maximumScheduledMinutesPerDay !== undefined &&
+                !isValidEmployeeMaximumScheduledMinutesPerDay(
+                    employee.maximumScheduledMinutesPerDay,
+                    candidateMinimum,
+                    candidateMaximum,
+                ));
+            const validPolicy = isValidBusinessSchedulingPolicy(candidateMinimum, candidateMaximum);
+            const valid = validPolicy && conflictingEmployees.length === 0;
+            const feedback = automationForm.querySelector<HTMLElement>(".settings-feedback");
+            const submit = automationForm.querySelector<HTMLButtonElement>('button[type="submit"]');
+            if (submit) submit.disabled = !valid;
+            if (feedback && (!valid || clearValidFeedback)) {
+                feedback.textContent = valid
+                    ? ""
+                    : candidateMinimum > candidateMaximum
+                        ? "Minimum hours per day cannot exceed maximum hours per day."
+                        : !validPolicy
+                            ? "Choose daily boundaries from 30 minutes to 8 hours in 30-minute steps."
+                            : `Update the Employee maximum for ${conflictingEmployees
+                                .map(({ firstName, lastName }) => `${firstName} ${lastName}`).join(", ")} first.`;
+            }
+            return valid;
+        };
+
+        automationForm?.addEventListener("change", () => refreshAutomationValidation());
+
         automationForm?.addEventListener("submit", async (event) => {
             event.preventDefault();
             const form = event.currentTarget as HTMLFormElement;
-            const candidate = Number(new FormData(form).get("minimumAutomatedShiftMinutes"));
+            const data = new FormData(form);
+            const candidateMinimum = Number(data.get("minimumScheduledMinutesPerDay"));
+            const candidateMaximum = Number(data.get("maximumScheduledMinutesPerDay"));
             const feedback = form.querySelector<HTMLElement>(".settings-feedback");
-            if (!isValidMinimumAutomatedShiftMinutes(candidate)) {
-                if (feedback) feedback.textContent = "Choose a duration from 30 minutes to 8 hours in 30-minute steps.";
+            const conflictingEmployees = canonical.employees.filter((employee) =>
+                employee.maximumScheduledMinutesPerDay !== undefined &&
+                !isValidEmployeeMaximumScheduledMinutesPerDay(
+                    employee.maximumScheduledMinutesPerDay,
+                    candidateMinimum,
+                    candidateMaximum,
+                ));
+            if (!isValidBusinessSchedulingPolicy(candidateMinimum, candidateMaximum) ||
+                conflictingEmployees.length > 0) {
+                refreshAutomationValidation(false);
                 return;
             }
             const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]');
             if (submit) submit.disabled = true;
-            if (feedback) feedback.textContent = "Saving Scheduling Automation…";
+            if (feedback) feedback.textContent = "Saving Daily Boundaries…";
             try {
                 await applicationStore.saveBusinessSettings({
                     storeHours,
                     softRules,
-                    minimumAutomatedShiftMinutes: candidate,
+                    minimumScheduledMinutesPerDay: candidateMinimum,
+                    maximumScheduledMinutesPerDay: candidateMaximum,
                     breakPolicy,
                 });
-                minimumAutomatedShiftMinutes = candidate;
+                minimumScheduledMinutesPerDay = candidateMinimum;
+                maximumScheduledMinutesPerDay = candidateMaximum;
                 automationBaseline = formValueSignature(form);
-                if (feedback) feedback.textContent = "Scheduling Automation saved.";
+                if (feedback) feedback.textContent = "Daily Boundaries saved.";
             } catch (error) {
                 if (feedback) feedback.textContent = persistenceMessage(
-                    error, "Scheduling Automation could not be saved.",
+                    error, "Daily Boundaries could not be saved.",
                 );
             } finally {
                 if (submit) submit.disabled = false;
@@ -448,7 +510,8 @@ export function renderSettingsPage(
                 await applicationStore.saveBusinessSettings({
                     storeHours,
                     softRules,
-                    minimumAutomatedShiftMinutes,
+                    minimumScheduledMinutesPerDay,
+                    maximumScheduledMinutesPerDay,
                     breakPolicy: candidate,
                 });
                 breakPolicy = cloneBreakPolicy(candidate);
@@ -460,6 +523,7 @@ export function renderSettingsPage(
                 if (submit) submit.disabled = false;
             }
         });
+        refreshAutomationValidation(false);
         refreshBreakPolicyControls();
     }
 

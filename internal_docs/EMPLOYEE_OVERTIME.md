@@ -30,4 +30,4 @@ Each Day Planning edit transition is compared with the immediately preceding acc
 
 ## Automation boundary
 
-Overtime permission does not authorize Generate Planner, Weekly Planner recommendations, or generated-shift extensions to introduce overtime. Automation remains bounded by the remaining vacation-adjusted contractual target and the configured minimum automated shift duration.
+Overtime permission does not authorize Generate Planner or Weekly Planner recommendations to introduce overtime. Automated planning remains bounded by the remaining vacation-adjusted contractual target and the shared business scheduling policy.

@@ -3,7 +3,7 @@ import {
     getAdjustedMonthlyTargetMinutes,
     getAdjustedWeeklyTargetMinutes,
     getDayOfWeek,
-    getPaidShiftMinutes,
+    getShiftDurationMinutes,
     getWeekStartsForMonth,
     getWeekStartDate,
     minutesToTime,
@@ -21,13 +21,14 @@ import {
     DEFAULT_SOFT_RULE_SETTINGS,
     getApplicableWeekends,
 } from "./softRulesService";
-import { DEFAULT_MINIMUM_AUTOMATED_SHIFT_MINUTES } from "./automationSettingsService";
 import {
-    exceedsMaximumStandardShift,
-    getEmployeePaidMinutesForDate,
-    getEffectiveMaximumPaidMinutesPerDay,
-    MAXIMUM_STANDARD_SHIFT_MINUTES,
-    remainingEmployeePaidMinutesForDate,
+    DEFAULT_MAXIMUM_SCHEDULED_MINUTES_PER_DAY,
+    DEFAULT_MINIMUM_SCHEDULED_MINUTES_PER_DAY,
+} from "./schedulingPolicyService";
+import {
+    getEmployeeScheduledMinutesForDate,
+    getEffectiveMaximumScheduledMinutesPerDay,
+    remainingEmployeeScheduledMinutesForDate,
 } from "./shiftRules";
 
 import type {
@@ -275,24 +276,25 @@ function bestShiftForEmployee(
     gaps: Array<{ start: string; end: string }>,
     remainingWeeklyMinutes: number,
     remainingUsableDates: number,
-    minimumAutomatedShiftMinutes: number,
+    minimumScheduledMinutesPerDay: number,
+    maximumScheduledMinutesPerDay: number,
 ): ShiftCandidate | null {
     if (remainingUsableDates === 0 ||
-        remainingWeeklyMinutes < minimumAutomatedShiftMinutes) return null;
+        remainingWeeklyMinutes < minimumScheduledMinutesPerDay) return null;
 
     const window = legalWindow(employee, storeHours, date);
     if (!window) return null;
     const windowStart = roundUpToSlot(timeToMinutes(window.start));
     const windowEnd = roundDownToSlot(timeToMinutes(window.end));
-    if (windowEnd - windowStart < minimumAutomatedShiftMinutes) return null;
+    if (windowEnd - windowStart < minimumScheduledMinutesPerDay) return null;
 
     const plannedSlots = Math.min(
         remainingUsableDates,
-        Math.floor(remainingWeeklyMinutes / minimumAutomatedShiftMinutes),
+        Math.floor(remainingWeeklyMinutes / minimumScheduledMinutesPerDay),
     );
     if (plannedSlots === 0) return null;
 
-    const dailyPaidBudget = Math.min(
+    const dailyScheduledBudget = Math.min(
         remainingWeeklyMinutes,
         Math.ceil(remainingWeeklyMinutes / plannedSlots / GENERATION_SLOT_MINUTES) *
             GENERATION_SLOT_MINUTES,
@@ -300,7 +302,7 @@ function bestShiftForEmployee(
     let best: Shift | null = null;
     let bestCoverage = 0;
     let bestPreferred = 0;
-    let bestPaid = 0;
+    let bestScheduled = 0;
     const preferred = preferredWindow(employee, getDayOfWeek(date), window);
     const operating = getOperatingHoursForDate(storeHours, date)!;
     const placeLater = timeToMinutes(gaps[0]?.start ?? operating.open) >
@@ -308,8 +310,8 @@ function bestShiftForEmployee(
 
     for (let start = windowStart; start < windowEnd; start += GENERATION_SLOT_MINUTES) {
         for (
-            let end = start + minimumAutomatedShiftMinutes;
-            end <= Math.min(windowEnd, start + MAXIMUM_STANDARD_SHIFT_MINUTES);
+            let end = start + minimumScheduledMinutesPerDay;
+            end <= Math.min(windowEnd, start + maximumScheduledMinutesPerDay);
             end += GENERATION_SLOT_MINUTES
         ) {
             const candidate: Shift = {
@@ -319,21 +321,21 @@ function bestShiftForEmployee(
                 start: minutesToTime(start),
                 end: minutesToTime(end),
             };
-            const paid = getPaidShiftMinutes(candidate);
-            if (paid > dailyPaidBudget || paid > remainingWeeklyMinutes) continue;
+            const scheduled = getShiftDurationMinutes(candidate);
+            if (scheduled > dailyScheduledBudget || scheduled > remainingWeeklyMinutes) continue;
             const coverage = overlapMinutes(start, end, gaps);
             const preferredMinutes = intervalOverlapMinutes(start, end, preferred);
             if (coverage > bestCoverage ||
                 (coverage === bestCoverage && preferredMinutes > bestPreferred) ||
-                (coverage === bestCoverage && preferredMinutes === bestPreferred && paid > bestPaid) ||
+                (coverage === bestCoverage && preferredMinutes === bestPreferred && scheduled > bestScheduled) ||
                 (coverage === bestCoverage && preferredMinutes === bestPreferred &&
-                    paid === bestPaid && best && (placeLater
+                    scheduled === bestScheduled && best && (placeLater
                     ? start > timeToMinutes(best.start)
                     : start < timeToMinutes(best.start)))) {
                 best = candidate;
                 bestCoverage = coverage;
                 bestPreferred = preferredMinutes;
-                bestPaid = paid;
+                bestScheduled = scheduled;
             }
         }
     }
@@ -362,12 +364,13 @@ function extendShiftForSmallCoverageGap(
     month: number,
     monthlyTargets: Map<string, number>,
     gaps: Array<{ start: string; end: string }>,
-    minimumAutomatedShiftMinutes: number,
+    minimumScheduledMinutesPerDay: number,
+    maximumScheduledMinutesPerDay: number,
 ): boolean {
     for (const gap of gaps) {
         const gapStart = timeToMinutes(gap.start);
         const gapEnd = timeToMinutes(gap.end);
-        if (gapEnd - gapStart >= minimumAutomatedShiftMinutes) continue;
+        if (gapEnd - gapStart >= minimumScheduledMinutesPerDay) continue;
 
         const candidates = generated.flatMap((shift, index) => {
             if (shift.date !== date ||
@@ -383,32 +386,36 @@ function extendShiftForSmallCoverageGap(
                 : { ...shift, start: gap.start };
             if (timeToMinutes(extended.start) < timeToMinutes(legal.start) ||
                 timeToMinutes(extended.end) > timeToMinutes(legal.end) ||
-                exceedsMaximumStandardShift(extended)) return [];
+                getShiftDurationMinutes(extended) > getEffectiveMaximumScheduledMinutesPerDay(
+                    employee, maximumScheduledMinutesPerDay,
+                )) return [];
 
             const employeeWeek = generatedForEmployeeInWeek(
                 [...existingShifts, ...generated], employee.id, weekStart,
             );
             const scheduled = employeeWeek.reduce(
-                (total, candidate) => total + getPaidShiftMinutes(candidate), 0,
+                (total, candidate) => total + getShiftDurationMinutes(candidate), 0,
             );
-            const proposed = scheduled - getPaidShiftMinutes(shift) + getPaidShiftMinutes(extended);
+            const proposed = scheduled - getShiftDurationMinutes(shift) + getShiftDurationMinutes(extended);
             const target = weeklyTargets.get(employee.id) ?? 0;
             const employeeMonth = generatedForEmployeeInMonth(
                 [...existingShifts, ...generated], employee.id, year, month,
             );
             const scheduledMonth = employeeMonth.reduce(
-                (total, candidate) => total + getPaidShiftMinutes(candidate), 0,
+                (total, candidate) => total + getShiftDurationMinutes(candidate), 0,
             );
-            const proposedMonth = scheduledMonth - getPaidShiftMinutes(shift) +
-                getPaidShiftMinutes(extended);
+            const proposedMonth = scheduledMonth - getShiftDurationMinutes(shift) +
+                getShiftDurationMinutes(extended);
             const monthlyTarget = monthlyTargets.get(employee.id) ?? 0;
-            const proposedDay = getEmployeePaidMinutesForDate(
+            const proposedDay = getEmployeeScheduledMinutesForDate(
                 [...existingShifts, ...generated], employee.id, date,
-            ) - getPaidShiftMinutes(shift) + getPaidShiftMinutes(extended);
+            ) - getShiftDurationMinutes(shift) + getShiftDurationMinutes(extended);
             // Generated schedules may leave coverage unresolved, but they must
             // not create overtime above either vacation-adjusted target.
             if (proposed > target || proposedMonth > monthlyTarget ||
-                proposedDay > getEffectiveMaximumPaidMinutesPerDay(employee)) return [];
+                proposedDay > getEffectiveMaximumScheduledMinutesPerDay(
+                    employee, maximumScheduledMinutesPerDay,
+                )) return [];
 
             return [{
                 index,
@@ -475,13 +482,16 @@ function coverageGaps(
     date: string,
     year: number,
     month: number,
+    minimumScheduledMinutesPerDay: number,
+    maximumScheduledMinutesPerDay: number,
 ): Array<{ start: string; end: string }> {
     const state: PlannerState = {
         selectedYear: year,
         selectedMonth: month,
         storeHours,
         softRules: DEFAULT_SOFT_RULE_SETTINGS,
-        minimumAutomatedShiftMinutes: DEFAULT_MINIMUM_AUTOMATED_SHIFT_MINUTES,
+        minimumScheduledMinutesPerDay,
+        maximumScheduledMinutesPerDay,
         employees,
         shifts,
         vacations,
@@ -495,6 +505,7 @@ export function findContractExtensionCandidate(
     storeHours: StoreHours,
     shift: Shift,
     remainingTargetMinutes: number,
+    maximumScheduledMinutesPerDay = DEFAULT_MAXIMUM_SCHEDULED_MINUTES_PER_DAY,
 ): Shift | null {
     if (remainingTargetMinutes <= 0) return null;
 
@@ -502,9 +513,9 @@ export function findContractExtensionCandidate(
     if (!legal) return null;
     const legalStart = roundUpToSlot(timeToMinutes(legal.start));
     const legalEnd = roundDownToSlot(timeToMinutes(legal.end));
-    const originalPaid = getPaidShiftMinutes(shift);
+    const originalScheduled = getShiftDurationMinutes(shift);
     const preferred = preferredWindow(employee, getDayOfWeek(shift.date), legal);
-    let best: { shift: Shift; addedPaid: number; preferred: number } | null = null;
+    let best: { shift: Shift; addedScheduled: number; preferred: number } | null = null;
 
     for (
         let start = timeToMinutes(shift.start);
@@ -521,15 +532,15 @@ export function findContractExtensionCandidate(
                 start: minutesToTime(start),
                 end: minutesToTime(end),
             };
-            if (exceedsMaximumStandardShift(candidate)) continue;
-            const addedPaid = getPaidShiftMinutes(candidate) - originalPaid;
-            if (addedPaid <= 0 || addedPaid > remainingTargetMinutes) continue;
+            if (getShiftDurationMinutes(candidate) > maximumScheduledMinutesPerDay) continue;
+            const addedScheduled = getShiftDurationMinutes(candidate) - originalScheduled;
+            if (addedScheduled <= 0 || addedScheduled > remainingTargetMinutes) continue;
             const preferredMinutes = intervalOverlapMinutes(start, end, preferred);
-            if (!best || addedPaid > best.addedPaid ||
-                (addedPaid === best.addedPaid && preferredMinutes > best.preferred) ||
-                (addedPaid === best.addedPaid && preferredMinutes === best.preferred &&
+            if (!best || addedScheduled > best.addedScheduled ||
+                (addedScheduled === best.addedScheduled && preferredMinutes > best.preferred) ||
+                (addedScheduled === best.addedScheduled && preferredMinutes === best.preferred &&
                     start < timeToMinutes(best.shift.start))) {
-                best = { shift: candidate, addedPaid, preferred: preferredMinutes };
+                best = { shift: candidate, addedScheduled, preferred: preferredMinutes };
             }
         }
     }
@@ -544,36 +555,39 @@ function extendGeneratedShiftTowardTarget(
     existingShifts: readonly Shift[],
     weekStart: string,
     remainingTargetMinutes: number,
+    maximumScheduledMinutesPerDay: number,
 ): boolean {
     if (remainingTargetMinutes <= 0) return false;
 
-    let best: { index: number; shift: Shift; addedPaid: number; preferred: number } | null = null;
+    let best: { index: number; shift: Shift; addedScheduled: number; preferred: number } | null = null;
     for (let index = 0; index < generated.length; index += 1) {
         const shift = generated[index];
         if (!shift) continue;
         if (shift.employeeId !== employee.id || getWeekStartDate(shift.date) !== weekStart) continue;
-        const originalPaid = getPaidShiftMinutes(shift);
+        const originalScheduled = getShiftDurationMinutes(shift);
         const legal = legalWindow(employee, storeHours, shift.date);
         if (!legal) continue;
         const preferred = preferredWindow(employee, getDayOfWeek(shift.date), legal);
         const candidate = findContractExtensionCandidate(
             employee, storeHours, shift, Math.min(
                 remainingTargetMinutes,
-                remainingEmployeePaidMinutesForDate(
+                remainingEmployeeScheduledMinutesForDate(
                     employee, [...existingShifts, ...generated], shift.date,
+                    maximumScheduledMinutesPerDay,
                 ),
             ),
+            getEffectiveMaximumScheduledMinutesPerDay(employee, maximumScheduledMinutesPerDay),
         );
         if (!candidate) continue;
-        const addedPaid = getPaidShiftMinutes(candidate) - originalPaid;
+        const addedScheduled = getShiftDurationMinutes(candidate) - originalScheduled;
         const preferredMinutes = intervalOverlapMinutes(
             timeToMinutes(candidate.start), timeToMinutes(candidate.end), preferred,
         );
-        if (!best || addedPaid > best.addedPaid ||
-            (addedPaid === best.addedPaid && preferredMinutes > best.preferred) ||
-            (addedPaid === best.addedPaid && preferredMinutes === best.preferred &&
+        if (!best || addedScheduled > best.addedScheduled ||
+            (addedScheduled === best.addedScheduled && preferredMinutes > best.preferred) ||
+            (addedScheduled === best.addedScheduled && preferredMinutes === best.preferred &&
                 timeToMinutes(candidate.start) < timeToMinutes(best.shift.start))) {
-            best = { index, shift: candidate, addedPaid, preferred: preferredMinutes };
+            best = { index, shift: candidate, addedScheduled, preferred: preferredMinutes };
         }
     }
 
@@ -595,18 +609,19 @@ function fulfillWeeklyTargets(
     month: number,
     monthlyTargets: Map<string, number>,
     protectedDates: Map<string, Set<string>>,
-    minimumAutomatedShiftMinutes: number,
+    minimumScheduledMinutesPerDay: number,
+    maximumScheduledMinutesPerDay: number,
 ): void {
     const ordered = [...active].sort((left, right) => {
         const flexibility = FLEXIBILITY_RANK[classifyGenerationFlexibility(left, storeHours)] -
             FLEXIBILITY_RANK[classifyGenerationFlexibility(right, storeHours)];
         const allShifts = [...existingShifts, ...generated];
-        const leftPaid = generatedForEmployeeInWeek(allShifts, left.id, weekStart)
-            .reduce((total, shift) => total + getPaidShiftMinutes(shift), 0);
-        const rightPaid = generatedForEmployeeInWeek(allShifts, right.id, weekStart)
-            .reduce((total, shift) => total + getPaidShiftMinutes(shift), 0);
-        const leftDeficit = (weeklyTargets.get(left.id) ?? 0) - leftPaid;
-        const rightDeficit = (weeklyTargets.get(right.id) ?? 0) - rightPaid;
+        const leftScheduled = generatedForEmployeeInWeek(allShifts, left.id, weekStart)
+            .reduce((total, shift) => total + getShiftDurationMinutes(shift), 0);
+        const rightScheduled = generatedForEmployeeInWeek(allShifts, right.id, weekStart)
+            .reduce((total, shift) => total + getShiftDurationMinutes(shift), 0);
+        const leftDeficit = (weeklyTargets.get(left.id) ?? 0) - leftScheduled;
+        const rightDeficit = (weeklyTargets.get(right.id) ?? 0) - rightScheduled;
         return flexibility || rightDeficit - leftDeficit || left.id.localeCompare(right.id);
     });
 
@@ -615,13 +630,13 @@ function fulfillWeeklyTargets(
             const allShifts = [...existingShifts, ...generated];
             const employeeWeek = generatedForEmployeeInWeek(allShifts, employee.id, weekStart);
             const scheduled = employeeWeek.reduce(
-                (total, shift) => total + getPaidShiftMinutes(shift), 0,
+                (total, shift) => total + getShiftDurationMinutes(shift), 0,
             );
             const employeeMonth = generatedForEmployeeInMonth(
                 allShifts, employee.id, year, month,
             );
             const scheduledMonth = employeeMonth.reduce(
-                (total, shift) => total + getPaidShiftMinutes(shift), 0,
+                (total, shift) => total + getShiftDurationMinutes(shift), 0,
             );
             const remaining = Math.min(
                 (weeklyTargets.get(employee.id) ?? 0) - scheduled,
@@ -631,9 +646,10 @@ function fulfillWeeklyTargets(
 
             if (extendGeneratedShiftTowardTarget(
                 employee, storeHours, generated, existingShifts, weekStart, remaining,
+                maximumScheduledMinutesPerDay,
             )) continue;
 
-            if (remaining < minimumAutomatedShiftMinutes) break;
+            if (remaining < minimumScheduledMinutesPerDay) break;
 
             const daysWorked = new Set(employeeWeek.map((shift) => shift.date)).size;
             if (daysWorked >= employee.maxDaysPerWeek) break;
@@ -654,10 +670,13 @@ function fulfillWeeklyTargets(
                 [{ start: operating.open, end: operating.close }],
                 Math.min(
                     remaining,
-                    remainingEmployeePaidMinutesForDate(employee, allShifts, date),
+                    remainingEmployeeScheduledMinutesForDate(
+                        employee, allShifts, date, maximumScheduledMinutesPerDay,
+                    ),
                 ),
                 Math.min(availableDates.length, employee.maxDaysPerWeek - daysWorked),
-                minimumAutomatedShiftMinutes,
+                minimumScheduledMinutesPerDay,
+                getEffectiveMaximumScheduledMinutesPerDay(employee, maximumScheduledMinutesPerDay),
             );
             if (!candidate) break;
             generated.push({ ...candidate.shift, id: nextShiftId(
@@ -676,7 +695,8 @@ export function generateShifts(
     existingShifts: readonly Shift[],
     softRules: SoftRuleSettings = DEFAULT_SOFT_RULE_SETTINGS,
     sicknesses: readonly SicknessPeriod[] = [],
-    minimumAutomatedShiftMinutes = DEFAULT_MINIMUM_AUTOMATED_SHIFT_MINUTES,
+    minimumScheduledMinutesPerDay = DEFAULT_MINIMUM_SCHEDULED_MINUTES_PER_DAY,
+    maximumScheduledMinutesPerDay = DEFAULT_MAXIMUM_SCHEDULED_MINUTES_PER_DAY,
 ): GenerationResult {
     resetShiftIdCounter();
 
@@ -711,7 +731,10 @@ export function generateShifts(
 
             while (true) {
                 const allShifts = [...existingShifts, ...generated];
-                const gaps = coverageGaps(active, blockedPeriods, storeHours, allShifts, date, year, month);
+                const gaps = coverageGaps(
+                    active, blockedPeriods, storeHours, allShifts, date, year, month,
+                    minimumScheduledMinutesPerDay, maximumScheduledMinutesPerDay,
+                );
                 if (gaps.length === 0) break;
                 if (extendShiftForSmallCoverageGap(
                     active,
@@ -726,7 +749,8 @@ export function generateShifts(
                     month,
                     monthlyTargets,
                     gaps,
-                    minimumAutomatedShiftMinutes,
+                    minimumScheduledMinutesPerDay,
+                    maximumScheduledMinutesPerDay,
                 )) continue;
 
                 const candidates = active.flatMap((employee): ShiftCandidate[] => {
@@ -740,18 +764,20 @@ export function generateShifts(
                     if (daysWorked >= employee.maxDaysPerWeek) return [];
                     const weeklyTarget = weeklyTargets.get(employee.id) ?? 0;
                     const scheduled = employeeWeek.reduce(
-                        (total, shift) => total + getPaidShiftMinutes(shift), 0,
+                        (total, shift) => total + getShiftDurationMinutes(shift), 0,
                     );
                     const employeeMonth = generatedForEmployeeInMonth(
                         allShifts, employee.id, year, month,
                     );
                     const scheduledMonth = employeeMonth.reduce(
-                        (total, shift) => total + getPaidShiftMinutes(shift), 0,
+                        (total, shift) => total + getShiftDurationMinutes(shift), 0,
                     );
                     const remaining = Math.min(
                         weeklyTarget - scheduled,
                         (monthlyTargets.get(employee.id) ?? 0) - scheduledMonth,
-                        remainingEmployeePaidMinutesForDate(employee, allShifts, date),
+                        remainingEmployeeScheduledMinutesForDate(
+                            employee, allShifts, date, maximumScheduledMinutesPerDay,
+                        ),
                     );
                     const remainingDates = usableDatesRemaining(
                         employee, blockedPeriods, dates, date, daysWorked,
@@ -763,7 +789,10 @@ export function generateShifts(
                         gaps,
                         remaining,
                         remainingDates,
-                        minimumAutomatedShiftMinutes,
+                        minimumScheduledMinutesPerDay,
+                        getEffectiveMaximumScheduledMinutesPerDay(
+                            employee, maximumScheduledMinutesPerDay,
+                        ),
                     );
                     return candidate ? [{
                         ...candidate,
@@ -795,7 +824,8 @@ export function generateShifts(
             month,
             monthlyTargets,
             protectedDates,
-            minimumAutomatedShiftMinutes,
+            minimumScheduledMinutesPerDay,
+            maximumScheduledMinutesPerDay,
         );
     }
 
@@ -811,7 +841,8 @@ export function generateShiftsForWeek(
     existingShifts: readonly Shift[],
     softRules: SoftRuleSettings = DEFAULT_SOFT_RULE_SETTINGS,
     sicknesses: readonly SicknessPeriod[] = [],
-    minimumAutomatedShiftMinutes = DEFAULT_MINIMUM_AUTOMATED_SHIFT_MINUTES,
+    minimumScheduledMinutesPerDay = DEFAULT_MINIMUM_SCHEDULED_MINUTES_PER_DAY,
+    maximumScheduledMinutesPerDay = DEFAULT_MAXIMUM_SCHEDULED_MINUTES_PER_DAY,
 ): GenerationResult {
     resetShiftIdCounter();
     const active = activeEmployees(employees);
@@ -848,12 +879,14 @@ export function generateShiftsForWeek(
             const allShifts = [...existingShifts, ...generated];
             const gaps = coverageGaps(
                 active, blockedPeriods, storeHours, allShifts, date, contextYear, contextMonth,
+                minimumScheduledMinutesPerDay, maximumScheduledMinutesPerDay,
             );
             if (gaps.length === 0) break;
             if (extendShiftForSmallCoverageGap(
                 active, blockedPeriods, storeHours, generated, existingShifts, date, weekStart,
                 weeklyTargets, contextYear, contextMonth, monthlyTargets, gaps,
-                minimumAutomatedShiftMinutes,
+                minimumScheduledMinutesPerDay,
+                maximumScheduledMinutesPerDay,
             )) continue;
 
             const candidates = active.flatMap((employee): ShiftCandidate[] => {
@@ -867,18 +900,23 @@ export function generateShiftsForWeek(
                 if (daysWorked >= employee.maxDaysPerWeek) return [];
                 const weeklyTarget = weeklyTargets.get(employee.id) ?? 0;
                 const scheduled = employeeWeek.reduce(
-                    (total, shift) => total + getPaidShiftMinutes(shift), 0,
+                    (total, shift) => total + getShiftDurationMinutes(shift), 0,
                 );
                 const remaining = Math.min(
                     weeklyTarget - scheduled,
-                    remainingEmployeePaidMinutesForDate(employee, allShifts, date),
+                    remainingEmployeeScheduledMinutesForDate(
+                        employee, allShifts, date, maximumScheduledMinutesPerDay,
+                    ),
                 );
                 const remainingDates = usableDatesRemaining(
                     employee, blockedPeriods, dates, date, daysWorked,
                 );
                 const candidate = bestShiftForEmployee(
                     employee, date, storeHours, gaps, remaining, remainingDates,
-                    minimumAutomatedShiftMinutes,
+                    minimumScheduledMinutesPerDay,
+                    getEffectiveMaximumScheduledMinutesPerDay(
+                        employee, maximumScheduledMinutesPerDay,
+                    ),
                 );
                 return candidate ? [{
                     ...candidate,
@@ -898,7 +936,8 @@ export function generateShiftsForWeek(
     fulfillWeeklyTargets(
         active, blockedPeriods, storeHours, generated, existingShifts, dates, weekStart,
         weeklyTargets, contextYear, contextMonth, monthlyTargets, protectedDates,
-        minimumAutomatedShiftMinutes,
+        minimumScheduledMinutesPerDay,
+        maximumScheduledMinutesPerDay,
     );
     return { shifts: generated };
 }

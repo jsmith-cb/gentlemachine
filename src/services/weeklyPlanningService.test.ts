@@ -13,7 +13,7 @@ describe("weekly employee drag-to-create", () => {
             ...state.employees[0]!,
             weeklyTargetMinutes: 20 * 60,
             maxDaysPerWeek: 5,
-            maximumPaidMinutesPerDay: 8 * 60,
+            maximumScheduledMinutesPerDay: 8 * 60,
             availability: {
                 days: [1, 2, 3, 4, 5, 6], earliestStart: "10:30", latestEnd: "20:30",
             },
@@ -34,7 +34,7 @@ describe("weekly employee drag-to-create", () => {
             ...state.employees[0]!,
             weeklyTargetMinutes: 20 * 60,
             maxDaysPerWeek: 5,
-            maximumPaidMinutesPerDay: 8 * 60,
+            maximumScheduledMinutesPerDay: 8 * 60,
             availability: {
                 days: [1, 2, 3, 4, 5, 6], earliestStart: "10:30", latestEnd: "20:30",
             },
@@ -71,7 +71,7 @@ describe("weekly employee drag-to-create", () => {
         const state = createInitialPlannerState();
         state.employees = [{
             ...state.employees[0]!, weeklyTargetMinutes: 15 * 60, maxDaysPerWeek: 4,
-            maximumPaidMinutesPerDay: 8 * 60,
+            maximumScheduledMinutesPerDay: 8 * 60,
             availability: { days: [1, 2, 3, 4], earliestStart: "10:30", latestEnd: "20:30" },
         }];
         const closingTimes = new Map([[1, "14:30"], [2, "18:30"], [3, "13:30"], [4, "18:30"]]);
@@ -130,7 +130,7 @@ describe("weekly employee drag-to-create", () => {
         ]);
         state.employees = [{
             ...state.employees[0]!, weeklyTargetMinutes: 20 * 60, maxDaysPerWeek: 3,
-            maximumPaidMinutesPerDay: 8 * 60,
+            maximumScheduledMinutesPerDay: 8 * 60,
             availability: { days: [1, 2, 3], earliestStart: "10:30", latestEnd: "20:30" },
         }];
 
@@ -159,13 +159,13 @@ describe("weekly employee drag-to-create", () => {
         });
     });
 
-    it("keeps physical fragmented capacity visible while excluding a sub-minimum block", () => {
+    it("uses remaining fragments on an existing worked day because the combined day already meets the minimum", () => {
         const state = createInitialPlannerState([
             { id: "middle", employeeId: "a", date: "2026-10-12", start: "13:30", end: "17:30" },
         ]);
         state.employees = [{
             ...state.employees[0]!, weeklyTargetMinutes: 8 * 60, maxDaysPerWeek: 1,
-            maximumPaidMinutesPerDay: 8 * 60,
+            maximumScheduledMinutesPerDay: 8 * 60,
             availability: { days: [1], earliestStart: "10:30", latestEnd: "20:30" },
         }];
 
@@ -177,10 +177,10 @@ describe("weekly employee drag-to-create", () => {
             additionalWorkdayCapacityMinutes: 0,
             availableCapacityMinutes: 4 * 60,
             plannedWorkingDays: 0,
-            automatedCapacityMinutes: 3 * 60,
-            plannedShiftBlocks: 1,
-            suggestedShiftMinutes: 3 * 60,
-            projectedShortfallMinutes: 60,
+            automatedCapacityMinutes: 4 * 60,
+            plannedShiftBlocks: 2,
+            suggestedShiftMinutes: 2 * 60,
+            projectedShortfallMinutes: 0,
         });
     });
 
@@ -200,7 +200,7 @@ describe("weekly employee drag-to-create", () => {
         ]);
         state.employees = [{
             ...state.employees[0]!, weeklyTargetMinutes: 12 * 60, maxDaysPerWeek: 1,
-            maximumPaidMinutesPerDay: 8 * 60,
+            maximumScheduledMinutesPerDay: 8 * 60,
             availability: { days: [1], earliestStart: "10:30", latestEnd: "18:30" },
         }];
 
@@ -232,7 +232,7 @@ describe("weekly employee drag-to-create", () => {
 
     it("recommends a shift exactly equal to a configured four-hour minimum", () => {
         const state = createInitialPlannerState();
-        state.minimumAutomatedShiftMinutes = 4 * 60;
+        state.minimumScheduledMinutesPerDay = 4 * 60;
         state.employees = [{
             ...state.employees[0]!, weeklyTargetMinutes: 4 * 60, maxDaysPerWeek: 5,
             availability: { days: [1, 2], earliestStart: "10:30", latestEnd: "20:30" },
@@ -245,14 +245,14 @@ describe("weekly employee drag-to-create", () => {
             });
     });
 
-    it("does not combine fragmented intervals that are individually below the configured minimum", () => {
+    it("can extend an existing worked day through separate contiguous fragments", () => {
         const state = createInitialPlannerState([
             { id: "middle", employeeId: "a", date: "2026-10-12", start: "12:30", end: "16:30" },
         ]);
-        state.minimumAutomatedShiftMinutes = 3 * 60;
+        state.minimumScheduledMinutesPerDay = 3 * 60;
         state.employees = [{
             ...state.employees[0]!, weeklyTargetMinutes: 8 * 60, maxDaysPerWeek: 1,
-            maximumPaidMinutesPerDay: 8 * 60,
+            maximumScheduledMinutesPerDay: 8 * 60,
             availability: { days: [1], earliestStart: "10:30", latestEnd: "18:30" },
         }];
 
@@ -260,44 +260,44 @@ describe("weekly employee drag-to-create", () => {
         expect(balance).toMatchObject({
             remainingMinutes: 4 * 60,
             availableCapacityMinutes: 4 * 60,
-            automatedCapacityMinutes: 0,
-            suggestedShiftMinutes: 0,
-            projectedShortfallMinutes: 4 * 60,
+            automatedCapacityMinutes: 4 * 60,
+            suggestedShiftMinutes: 2 * 60,
+            projectedShortfallMinutes: 0,
         });
         expect(proposeEmployeeShiftForDay(state, "a", "2026-10-12", () => "fragmented"))
-            .toMatchObject({ valid: false, message: expect.stringContaining("No contiguous availability") });
+            .toMatchObject({ valid: true });
     });
 
     it("does not recommend a shift when the destination's contiguous capacity is below the minimum", () => {
         const state = createInitialPlannerState();
-        state.minimumAutomatedShiftMinutes = 4 * 60;
+        state.minimumScheduledMinutesPerDay = 4 * 60;
         state.employees = [{
             ...state.employees[0]!, weeklyTargetMinutes: 8 * 60, maxDaysPerWeek: 5,
             availability: { days: [1, 2], earliestStart: "10:30", latestEnd: "13:30" },
         }];
 
         expect(proposeEmployeeShiftForDay(state, "a", "2026-10-12", () => "short-window"))
-            .toMatchObject({ valid: false, message: expect.stringContaining("4:00 automated shift minimum") });
+            .toMatchObject({
+                valid: false,
+                message: "No contiguous availability can satisfy the 4:00 minimum hours required for a new worked day.",
+            });
     });
 
-    it("does not cap an automatic proposal below the minimum when daily capacity is smaller", () => {
+    it("may add a shorter block when the combined worked day meets the minimum", () => {
         const state = createInitialPlannerState([
             { id: "existing", employeeId: "a", date: "2026-10-12", start: "10:30", end: "12:30" },
         ]);
-        state.minimumAutomatedShiftMinutes = 4 * 60;
+        state.minimumScheduledMinutesPerDay = 4 * 60;
         state.employees = [{
             ...state.employees[0]!, weeklyTargetMinutes: 10 * 60, maxDaysPerWeek: 5,
-            maximumPaidMinutesPerDay: 4 * 60,
+            maximumScheduledMinutesPerDay: 4 * 60,
             availability: { days: [1, 2], earliestStart: "10:30", latestEnd: "16:30" },
         }];
 
         const balance = getWeeklyEmployeeSchedulingBalance(state, "a", "2026-10-12");
-        expect(balance.suggestedShiftMinutes).toBe(4 * 60);
+        expect(balance.suggestedShiftMinutes).toBe(3 * 60);
         expect(proposeEmployeeShiftForDay(state, "a", "2026-10-12", () => "too-short"))
-            .toMatchObject({
-                valid: false,
-                message: expect.stringContaining("less than the 4:00 automated shift minimum"),
-            });
+            .toMatchObject({ valid: true });
     });
 
     it("does not automatically recommend overtime when the contractual target is exactly met", () => {
@@ -335,7 +335,7 @@ describe("weekly employee drag-to-create", () => {
 
     it("does not recommend a shift when the remaining contract balance is below the configured minimum", () => {
         const state = createInitialPlannerState();
-        state.minimumAutomatedShiftMinutes = 4 * 60;
+        state.minimumScheduledMinutesPerDay = 4 * 60;
         state.employees = [{
             ...state.employees[0]!, weeklyTargetMinutes: 2 * 60, maxDaysPerWeek: 5,
             availability: { days: [1, 2], earliestStart: "10:30", latestEnd: "20:30" },
@@ -349,7 +349,10 @@ describe("weekly employee drag-to-create", () => {
             suggestedShiftMinutes: 0,
             projectedShortfallMinutes: 2 * 60,
         });
-        expect(proposal).toMatchObject({ valid: false, message: expect.stringContaining("below the 4:00") });
+        expect(proposal).toMatchObject({
+            valid: false,
+            message: "The remaining contractual hours are below the 4:00 minimum hours required for a new worked day.",
+        });
     });
 
     it("does not recommend a shift when no usable capacity remains", () => {
@@ -358,7 +361,7 @@ describe("weekly employee drag-to-create", () => {
         ]);
         state.employees = [{
             ...state.employees[0]!, weeklyTargetMinutes: 4 * 60, maxDaysPerWeek: 1,
-            maximumPaidMinutesPerDay: 8 * 60,
+            maximumScheduledMinutesPerDay: 8 * 60,
             availability: { days: [1], earliestStart: "10:30", latestEnd: "18:30" },
         }];
 

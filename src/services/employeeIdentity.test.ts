@@ -11,7 +11,7 @@ function employee(id: string, firstName: string, lastName: string): Employee {
         lastName,
         weeklyTargetMinutes: 0,
         allowOvertime: true,
-        maximumPaidMinutesPerDay: 8 * 60,
+        maximumScheduledMinutesPerDay: 8 * 60,
         maxDaysPerWeek: 5,
         availability: { days: [1] },
     };

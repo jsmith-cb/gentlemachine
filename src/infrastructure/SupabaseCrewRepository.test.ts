@@ -32,7 +32,8 @@ function createLoadClient(settings: unknown = {
     business_id: BUSINESS_ID,
     store_hours: DEFAULT_STORE_HOURS,
     soft_rules: DEFAULT_SOFT_RULE_SETTINGS,
-    minimum_automated_shift_minutes: 120,
+    minimum_scheduled_minutes_per_day: 120,
+    maximum_scheduled_minutes_per_day: 480,
     break_policy: DEFAULT_BREAK_POLICY,
 }) {
     const queries = new Map<string, FakeQuery>();

@@ -10,7 +10,6 @@ import {
     getAdjustedMonthlyTargetMinutes,
     getAdjustedWeeklyTargetMinutes,
     getDayOfWeek,
-    getPaidShiftMinutes,
     getShiftDurationMinutes,
     getWeekStartDate,
     timeToMinutes,
@@ -47,7 +46,7 @@ function makeEmployee(overrides: Partial<Employee> = {}): Employee {
         lastName: "Employee",
         weeklyTargetMinutes: 30 * 60,
         allowOvertime: true,
-        maximumPaidMinutesPerDay: 8 * 60,
+        maximumScheduledMinutesPerDay: 8 * 60,
         maxDaysPerWeek: 5,
         availability: { days: [1, 2, 3, 4, 5] },
         ...overrides,
@@ -55,11 +54,11 @@ function makeEmployee(overrides: Partial<Employee> = {}): Employee {
 }
 
 describe("generateShifts", () => {
-    describe("employee daily paid-hours maximum", () => {
+    describe("employee daily scheduled-hours maximum", () => {
         it("counts existing scheduled time and does not add work beyond remaining daily capacity", () => {
             const employee = makeEmployee({
                 weeklyTargetMinutes: 40 * 60,
-                maximumPaidMinutesPerDay: 3 * 60,
+                maximumScheduledMinutesPerDay: 3 * 60,
                 availability: { days: [1, 2, 3, 4, 5] },
             });
             const existing = [{
@@ -70,17 +69,17 @@ describe("generateShifts", () => {
             const result = generateShifts(
                 [employee], [], STORE_HOURS, 2026, 3, existing,
             );
-            const mondayPaid = [...existing, ...result.shifts]
+            const mondayScheduled = [...existing, ...result.shifts]
                 .filter(({ date }) => date === "2026-03-02")
-                .reduce((total, shift) => total + getPaidShiftMinutes(shift), 0);
+                .reduce((total, shift) => total + getShiftDurationMinutes(shift), 0);
 
-            expect(mondayPaid).toBeLessThanOrEqual(employee.maximumPaidMinutesPerDay!);
+            expect(mondayScheduled).toBeLessThanOrEqual(employee.maximumScheduledMinutesPerDay!);
         });
 
         it("leaves coverage short rather than exceeding the employee maximum", () => {
             const employee = makeEmployee({
                 weeklyTargetMinutes: 40 * 60,
-                maximumPaidMinutesPerDay: 2 * 60,
+                maximumScheduledMinutesPerDay: 2 * 60,
                 maxDaysPerWeek: 5,
             });
             const result = generateShifts(
@@ -88,7 +87,7 @@ describe("generateShifts", () => {
             );
             const firstMonday = result.shifts.filter(({ date }) => date === "2026-03-02");
             expect(firstMonday.reduce(
-                (total, shift) => total + getPaidShiftMinutes(shift), 0,
+                (total, shift) => total + getShiftDurationMinutes(shift), 0,
             )).toBeLessThanOrEqual(2 * 60);
             expect(firstMonday.some(({ end }) => end === EIGHT_HOUR_STORE_CLOSE)).toBe(false);
         });
@@ -96,19 +95,19 @@ describe("generateShifts", () => {
         it("does not exceed the daily maximum while fulfilling target hours", () => {
             const employee = makeEmployee({
                 weeklyTargetMinutes: 40 * 60,
-                maximumPaidMinutesPerDay: 3 * 60,
+                maximumScheduledMinutesPerDay: 3 * 60,
                 maxDaysPerWeek: 6,
                 availability: { days: [1, 2, 3, 4, 5, 6] },
             });
             const result = generateShifts([employee], [], STORE_HOURS, 2026, 3, []);
-            const paidByDate = new Map<string, number>();
+            const scheduledByDate = new Map<string, number>();
             for (const shift of result.shifts) {
-                paidByDate.set(
+                scheduledByDate.set(
                     shift.date,
-                    (paidByDate.get(shift.date) ?? 0) + getPaidShiftMinutes(shift),
+                    (scheduledByDate.get(shift.date) ?? 0) + getShiftDurationMinutes(shift),
                 );
             }
-            expect([...paidByDate.values()].every((minutes) => minutes <= 3 * 60)).toBe(true);
+            expect([...scheduledByDate.values()].every((minutes) => minutes <= 3 * 60)).toBe(true);
         });
     });
 
@@ -509,7 +508,7 @@ describe("generateShifts", () => {
                 const weekEnd = weekEndDate.toISOString().slice(0, 10);
                 const paid = result.shifts
                     .filter(({ date }) => getWeekStartDate(date) === weekStart)
-                    .reduce((sum, shift) => sum + getPaidShiftMinutes(shift), 0);
+                    .reduce((sum, shift) => sum + getShiftDurationMinutes(shift), 0);
                 expect(paid).toBeLessThanOrEqual(
                     getAdjustedWeeklyTargetMinutes(employee, vacations, weekStart, weekEnd),
                 );
@@ -616,7 +615,7 @@ describe("generateShifts", () => {
             const firstMonday = result.shifts.find(({ date }) => date === "2026-03-02");
 
             expect(firstMonday).toBeDefined();
-            expect(getPaidShiftMinutes(firstMonday!)).toBeLessThanOrEqual(
+            expect(getShiftDurationMinutes(firstMonday!)).toBeLessThanOrEqual(
                 employee.weeklyTargetMinutes,
             );
             expect(firstMonday?.end).not.toBe(EIGHT_HOUR_STORE_CLOSE);
@@ -632,8 +631,8 @@ describe("generateShifts", () => {
             const result = generateShifts([employee], [], EIGHT_HOUR_STORE_HOURS, 2026, 3, []);
             const shift = result.shifts.find(({ date }) => date === "2026-03-02");
 
-            expect(shift).toMatchObject({ start: "10:00", end: "18:00" });
-            expect(getPaidShiftMinutes(shift!)).toBe(employee.weeklyTargetMinutes);
+            expect(shift).toMatchObject({ start: "10:00", end: "17:00" });
+            expect(getShiftDurationMinutes(shift!)).toBe(employee.weeklyTargetMinutes);
         });
 
         it("does not use target overage to close a substantial coverage gap", () => {
@@ -647,7 +646,7 @@ describe("generateShifts", () => {
             const shift = result.shifts.find(({ date }) => date === "2026-03-02");
 
             expect(shift?.end).not.toBe(EIGHT_HOUR_STORE_CLOSE);
-            expect(getPaidShiftMinutes(shift!)).toBeLessThanOrEqual(employee.weeklyTargetMinutes);
+            expect(getShiftDurationMinutes(shift!)).toBeLessThanOrEqual(employee.weeklyTargetMinutes);
         });
 
         it("never extends beyond legal availability", () => {
@@ -680,7 +679,7 @@ describe("generateShifts", () => {
                 [employee], vacations, STORE_HOURS, 2026, 3, [],
             );
             const generatedPaid = result.shifts.reduce(
-                (total, shift) => total + getPaidShiftMinutes(shift), 0,
+                (total, shift) => total + getShiftDurationMinutes(shift), 0,
             );
 
             expect(generatedPaid).toBeLessThanOrEqual(
@@ -705,7 +704,7 @@ describe("generateShifts", () => {
             const result = generateShifts([employee], [], STORE_HOURS, 2026, 3, []);
             const shift = result.shifts.find(({ date }) => date === "2026-03-02");
 
-            expect(shift).toMatchObject({ start: "12:00", end: "18:00" });
+            expect(shift).toMatchObject({ start: "12:00", end: "17:30" });
         });
 
         it("clips preferred placement to legal availability", () => {
@@ -846,12 +845,12 @@ describe("generateShifts", () => {
             );
             const extended = result.shifts.find(({ employeeId }) => employeeId === employee.id);
 
-            expect(extended).toMatchObject({ start: "10:00", end: "16:00" });
-            expect(getShiftDurationMinutes(extended!)).toBe(6 * 60);
-            expect(getPaidShiftMinutes(extended!)).toBe(employee.weeklyTargetMinutes);
+            expect(extended).toMatchObject({ start: "10:00", end: "15:30" });
+            expect(getShiftDurationMinutes(extended!)).toBe(5 * 60 + 30);
+            expect(getShiftDurationMinutes(extended!)).toBe(employee.weeklyTargetMinutes);
         });
 
-        it("documents the known inferred-break discrepancy against scheduled-duration overtime", () => {
+        it("uses full scheduled duration without inferred-break target overage", () => {
             const employee = makeEmployee({
                 weeklyTargetMinutes: 5 * 60 + 30,
                 allowOvertime: false,
@@ -863,8 +862,7 @@ describe("generateShifts", () => {
             );
             const generated = result.shifts[0]!;
 
-            expect(getPaidShiftMinutes(generated)).toBe(employee.weeklyTargetMinutes);
-            expect(getShiftDurationMinutes(generated)).toBeGreaterThan(employee.weeklyTargetMinutes);
+            expect(getShiftDurationMinutes(generated)).toBe(employee.weeklyTargetMinutes);
         });
 
         it("extends an existing shift for a 30-minute remaining target", () => {
@@ -882,7 +880,7 @@ describe("generateShifts", () => {
             );
 
             expect(candidate).not.toBeNull();
-            expect(getPaidShiftMinutes(candidate!) - getPaidShiftMinutes(shift)).toBe(30);
+            expect(getShiftDurationMinutes(candidate!) - getShiftDurationMinutes(shift)).toBe(30);
         });
 
         it("extends an existing shift for a 60-minute remaining target", () => {
@@ -900,10 +898,10 @@ describe("generateShifts", () => {
             );
 
             expect(candidate).not.toBeNull();
-            expect(getPaidShiftMinutes(candidate!) - getPaidShiftMinutes(shift)).toBe(60);
+            expect(getShiftDurationMinutes(candidate!) - getShiftDurationMinutes(shift)).toBe(60);
         });
 
-        it("uses authoritative paid time when an extension crosses a break threshold", () => {
+        it("does not extend by less than the 30-minute scheduling increment", () => {
             const employee = makeEmployee();
             const shift = {
                 id: "generated",
@@ -917,8 +915,7 @@ describe("generateShifts", () => {
                 employee, STORE_HOURS, shift, 15,
             );
 
-            expect(candidate).toMatchObject({ start: "10:00", end: "15:00" });
-            expect(getPaidShiftMinutes(candidate!) - getPaidShiftMinutes(shift)).toBe(15);
+            expect(candidate).toBeNull();
         });
 
         it("does not extend past the remaining target, legal window, or eight-hour limit", () => {
@@ -943,7 +940,7 @@ describe("generateShifts", () => {
 
             expect(candidate).toMatchObject({ start: "10:00", end: "18:00" });
             expect(getShiftDurationMinutes(candidate!)).toBe(8 * 60);
-            expect(getPaidShiftMinutes(candidate!) - getPaidShiftMinutes(shift)).toBeLessThanOrEqual(30);
+            expect(getShiftDurationMinutes(candidate!) - getShiftDurationMinutes(shift)).toBeLessThanOrEqual(30);
             expect(findContractExtensionCandidate(employee, STORE_HOURS, candidate!, 30)).toBeNull();
         });
 
@@ -996,7 +993,7 @@ describe("generateShifts", () => {
 
             expect(new Set(week.map(({ date }) => date))).toHaveLength(1);
             expect(week.every((shift) => getShiftDurationMinutes(shift) <= 8 * 60)).toBe(true);
-            expect(week.reduce((total, shift) => total + getPaidShiftMinutes(shift), 0))
+            expect(week.reduce((total, shift) => total + getShiftDurationMinutes(shift), 0))
                 .toBeLessThan(employee.weeklyTargetMinutes);
         });
     });

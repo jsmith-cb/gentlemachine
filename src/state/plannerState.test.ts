@@ -22,7 +22,7 @@ describe("plannerState - Initial State", () => {
                 lastName: "Emp 1",
                 weeklyTargetMinutes: 60,
                 allowOvertime: true,
-                maximumPaidMinutesPerDay: 8 * 60,
+                maximumScheduledMinutesPerDay: 8 * 60,
                 maxDaysPerWeek: 5,
                 availability: {
                     days: [1, 2],

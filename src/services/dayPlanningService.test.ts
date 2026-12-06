@@ -93,10 +93,10 @@ describe("saving a day plan", () => {
         )).toContain("Overtime is disabled");
     });
 
-    it("exposes the shared daily paid-hours error for a staged multi-shift plan", () => {
+    it("exposes the shared daily scheduled-hours error for a staged multi-shift plan", () => {
         const state = createInitialPlannerState();
         state.employees = [{
-            ...state.employees[0]!, maximumPaidMinutesPerDay: 6 * 60,
+            ...state.employees[0]!, maximumScheduledMinutesPerDay: 6 * 60,
         }];
         const first = {
             id: "first", employeeId: "a", date: "2026-09-21",
@@ -108,7 +108,7 @@ describe("saving a day plan", () => {
         };
         const projected = applyDayPlanningChanges([], [first, second], []);
 
-        expect(validateShift({ ...state, shifts: projected }, second)).toContainEqual(
+        expect(validateShift({ ...state, shifts: projected }, second, false, "2026-01-01")).toContainEqual(
             expect.objectContaining({
                 severity: "error", category: "hours",
                 message: expect.stringContaining("Maximum is 6:00"),
@@ -141,7 +141,7 @@ describe("saving a day plan", () => {
 
         const state = createInitialPlannerState([previousWeek, currentWeek]);
         state.employees = [{
-            ...state.employees[0]!, id: "a", maximumPaidMinutesPerDay: 7 * 60 + 30,
+            ...state.employees[0]!, id: "a", maximumScheduledMinutesPerDay: 7 * 60 + 30,
         }];
         const projected = applyDayPlanningChanges(state.shifts, [editedCurrentWeek], []);
         expect(validateShift({ ...state, shifts: projected }, editedCurrentWeek)

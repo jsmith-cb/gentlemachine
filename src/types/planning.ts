@@ -53,8 +53,8 @@ export interface Employee {
     weeklyTargetMinutes: number;
     /** Whether explicit manager actions may exceed the vacation-adjusted weekly target. */
     allowOvertime: boolean;
-    /** Optional employee override; may only reduce Crew's default daily maximum. */
-    maximumPaidMinutesPerDay?: number;
+    /** Optional employee override constrained by the authoritative business scheduling policy. */
+    maximumScheduledMinutesPerDay?: number;
     maxDaysPerWeek: number;
     availability: EmployeeAvailability;
 }
@@ -85,8 +85,9 @@ export interface PlannerState {
     selectedMonth: number;
     storeHours: StoreHours;
     softRules: SoftRuleSettings;
-    /** Business minimum for generated and automatically recommended shifts; never a validity rule. */
-    minimumAutomatedShiftMinutes: number;
+    /** Business scheduling boundaries measured in full scheduled minutes per worked employee-day. */
+    minimumScheduledMinutesPerDay: number;
+    maximumScheduledMinutesPerDay: number;
     employees: Employee[];
     shifts: Shift[];
     vacations: VacationPeriod[];

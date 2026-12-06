@@ -1,34 +1,42 @@
-# Scheduling Automation
+# Business scheduling policy
 
-## Minimum automated shift duration
+## Daily scheduling boundaries
 
-`minimumAutomatedShiftMinutes` is a business-level automation setting. It defaults to 120 minutes and may be configured from 30 to 480 minutes in 30-minute increments.
+Crew stores one authoritative business scheduling policy:
 
-The setting applies to:
+- `minimumScheduledMinutesPerDay`, defaulting to 120 minutes;
+- `maximumScheduledMinutesPerDay`, defaulting to 480 minutes.
 
-- shifts created by Generate Planner;
-- shift-duration recommendations used when an Employee is dragged into the Weekly Planner.
+Each value may be configured from 30 to 480 minutes in 30-minute increments. The minimum must not exceed the maximum. These boundaries use full scheduled start-to-end duration; inferred breaks do not reduce scheduled duration.
 
-It does not define whether a canonical schedule is valid. Managers may use Day Planning or direct shift resizing to create a shorter shift, and existing shorter shifts remain valid after the setting changes.
+The policy applies to the combined shifts assigned to an Employee on a worked day. A day with no shift is unaffected. Two one-hour shifts satisfy a two-hour daily minimum, while combined shifts exceeding the effective daily maximum are invalid.
 
-Automation measures the minimum against the shift's full scheduled start-to-end duration. Inferred breaks do not reduce that duration.
+Managers configure these values in **Settings → Daily scheduling boundaries**. The same minimum and maximum govern manual planning, Weekly Planner recommendations, and Generate Planner. They are scheduling-validity boundaries rather than automation preferences.
 
-## Recommendation behavior
+## Employee maximum
 
-Crew keeps three values distinct:
+An Employee without an explicit maximum inherits the business maximum. In **Team**, a manager may assign a more restrictive Employee maximum. That explicit maximum must remain between the business minimum and maximum, inclusive.
 
-- the Employee's remaining contractual balance;
-- physical scheduling capacity allowed by availability and existing hard constraints;
-- automation-eligible contiguous capacity that can support at least the configured minimum.
+Crew prevents the manager from saving either a business boundary or an Employee maximum that would make the configurations incompatible. It identifies the conflicting Employee and never silently changes configuration owned by the other area.
 
-Crew does not recommend a shift when the remaining contractual balance or every available contiguous interval is shorter than the configured minimum. It leaves the contractual balance visible and explains that the manager can enter exact hours in Day Planning.
+## Manual planning and working drafts
 
-Crew does not increase a recommendation beyond the remaining contractual balance merely to reach the configured minimum. It also does not recommend an additional shift after the Employee reaches or exceeds their target. Managers retain control of explicit overtime through manual scheduling.
+Manual planning uses the same policy. Individual edits may temporarily produce an invalid working draft so a manager can construct or correct a schedule incrementally. For example, the first of two one-hour shifts may temporarily leave a worked day below a two-hour minimum. The remaining validation error stays visible and the affected week cannot be saved until the complete transaction satisfies the policy.
 
-Employee-level overtime permission never authorizes automation to exceed the vacation-adjusted weekly contractual target. Generate Planner and Weekly Planner recommendations remain target-bounded whether overtime is enabled or disabled for the Employee.
+The daily maximum is enforced immediately when a proposed edit would increase the scheduled total beyond the effective maximum. Existing invalid work may still be reduced incrementally.
 
-## Generator behavior
+## Weekly recommendations
 
-Generate Planner uses the same canonical setting. It may extend an already generated shift in normal 30-minute increments, but every new generated shift must meet the configured minimum. If the remaining target or contiguous capacity cannot support the minimum, generation leaves that time unscheduled instead of creating a short shift or introducing overtime.
+Weekly Planner recommendations consume the same business policy. A new worked day must be capable of reaching the business minimum. Once an Employee already works that day and the combined daily minimum is satisfied, Crew may recommend an additional contiguous block in the normal 30-minute scheduling increment, subject to the effective daily maximum and all other scheduling constraints.
 
-The setting changes automation eligibility only. It does not change generator priorities, hard validation, persistence transactions, or the standard maximum shift duration.
+Recommendations remain bounded by the Employee's remaining vacation-adjusted contractual target. They do not automatically introduce overtime. The manager retains control of explicit overtime where the existing overtime policy permits it.
+
+## Generate Planner
+
+Generate Planner consumes the business minimum and the Employee's effective daily maximum. New generated worked days must meet the business minimum. Existing generated shifts may be extended in normal 30-minute increments while remaining within availability, the effective daily maximum, and contractual target. This integration changes duration boundaries only; it does not recalibrate the generator's broader strategy.
+
+## Historical schedules
+
+Editable current and future schedules are validated against the business policy currently saved in Settings. Changing that policy does not modify, delete, or newly invalidate historical shifts.
+
+Crew currently has no schedule publication or finalization boundary. Defining which policy version governs a future finalized schedule remains publication-lifecycle work and is not implemented by this revision.

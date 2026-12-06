@@ -1,8 +1,11 @@
 import { hasValidAvailabilityHours, isValidTime } from "../services/availabilityService";
-import { isValidMaximumPaidMinutesPerDayOverride } from "../services/shiftRules";
 import { isValidSoftRuleSettings } from "../services/softRulesService";
 import { isValidStoreHours } from "../services/storeHoursService";
-import { isValidMinimumAutomatedShiftMinutes } from "../services/automationSettingsService";
+import {
+    isValidBusinessSchedulingPolicy,
+    isValidEmployeeMaximumScheduledMinutesPerDay,
+    isValidSchedulingBoundary,
+} from "../services/schedulingPolicyService";
 import { cloneBreakPolicy, isValidBreakPolicy } from "../services/breakPolicyService";
 import type {
     Employee,
@@ -55,8 +58,21 @@ export function mapCanonicalWorkspaceRows(
     if (!isValidSoftRuleSettings(settings.soft_rules)) {
         fail("business_settings.soft_rules is not valid Soft Rules data");
     }
-    if (!isValidMinimumAutomatedShiftMinutes(settings.minimum_automated_shift_minutes)) {
-        fail("business_settings.minimum_automated_shift_minutes is invalid");
+    if (!isValidBusinessSchedulingPolicy(
+        settings.minimum_scheduled_minutes_per_day,
+        settings.maximum_scheduled_minutes_per_day,
+    )) {
+        fail("business_settings scheduling policy is invalid");
+    }
+    for (const employee of employees) {
+        if (employee.maximumScheduledMinutesPerDay !== undefined &&
+            !isValidEmployeeMaximumScheduledMinutesPerDay(
+                employee.maximumScheduledMinutesPerDay,
+                settings.minimum_scheduled_minutes_per_day as number,
+                settings.maximum_scheduled_minutes_per_day as number,
+            )) {
+            fail(`employee ${employee.id} maximum scheduled minutes conflicts with business scheduling policy`);
+        }
     }
     if (!isValidBreakPolicy(settings.break_policy)) {
         fail("business_settings.break_policy is invalid");
@@ -71,7 +87,8 @@ export function mapCanonicalWorkspaceRows(
         settings: {
             storeHours: structuredClone(settings.store_hours),
             softRules: structuredClone(settings.soft_rules),
-            minimumAutomatedShiftMinutes: settings.minimum_automated_shift_minutes,
+            minimumScheduledMinutesPerDay: settings.minimum_scheduled_minutes_per_day as number,
+            maximumScheduledMinutesPerDay: settings.maximum_scheduled_minutes_per_day as number,
             breakPolicy: cloneBreakPolicy(settings.break_policy),
         },
     };
@@ -96,9 +113,9 @@ function mapEmployee(businessId: string, value: unknown, index: number): Employe
     if (!isIntegerAtLeast(row.weekly_target_minutes, 0)) fail(`${path}.weekly_target_minutes is invalid`);
     if (typeof row.allow_overtime !== "boolean") fail(`${path}.allow_overtime is invalid`);
     if (!isIntegerBetween(row.max_days_per_week, 1, 7)) fail(`${path}.max_days_per_week is invalid`);
-    if (row.maximum_paid_minutes_per_day !== null &&
-        !isValidMaximumPaidMinutesPerDayOverride(row.maximum_paid_minutes_per_day)) {
-        fail(`${path}.maximum_paid_minutes_per_day is invalid`);
+    if (row.maximum_scheduled_minutes_per_day !== null &&
+        !isValidSchedulingBoundary(row.maximum_scheduled_minutes_per_day)) {
+        fail(`${path}.maximum_scheduled_minutes_per_day is invalid`);
     }
     if (row.email !== null && typeof row.email !== "string") fail(`${path}.email is invalid`);
     if (row.telephone_number !== null && typeof row.telephone_number !== "string") {
@@ -116,9 +133,9 @@ function mapEmployee(businessId: string, value: unknown, index: number): Employe
         ...(row.telephone_number === null ? {} : { telephoneNumber: row.telephone_number }),
         weeklyTargetMinutes: row.weekly_target_minutes,
         allowOvertime: row.allow_overtime,
-        ...(row.maximum_paid_minutes_per_day === null
+        ...(row.maximum_scheduled_minutes_per_day === null
             ? {}
-            : { maximumPaidMinutesPerDay: row.maximum_paid_minutes_per_day }),
+            : { maximumScheduledMinutesPerDay: row.maximum_scheduled_minutes_per_day }),
         maxDaysPerWeek: row.max_days_per_week,
         availability,
     };

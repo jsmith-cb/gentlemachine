@@ -21,7 +21,7 @@ function canonicalRows() {
             telephone_number: null,
             weekly_target_minutes: 2400,
             allow_overtime: true,
-            maximum_paid_minutes_per_day: 420,
+            maximum_scheduled_minutes_per_day: 420,
             max_days_per_week: 5,
             availability: { days: [1, 2, 3, 4, 5], earliestStart: "09:00", latestEnd: "18:00" },
         }],
@@ -45,7 +45,8 @@ function canonicalRows() {
             business_id: BUSINESS_ID,
             store_hours: DEFAULT_STORE_HOURS,
             soft_rules: DEFAULT_SOFT_RULE_SETTINGS,
-            minimum_automated_shift_minutes: 120,
+            minimum_scheduled_minutes_per_day: 120,
+            maximum_scheduled_minutes_per_day: 480,
             break_policy: DEFAULT_BREAK_POLICY,
         },
     };
@@ -59,7 +60,7 @@ describe("canonical Crew row mapping", () => {
                 id: EMPLOYEE_ID,
                 firstName: "AJ",
                 lastName: "Smith",
-                maximumPaidMinutesPerDay: 420,
+                maximumScheduledMinutesPerDay: 420,
                 allowOvertime: true,
             }],
             shifts: [{
@@ -73,7 +74,8 @@ describe("canonical Crew row mapping", () => {
             settings: {
                 storeHours: DEFAULT_STORE_HOURS,
                 softRules: DEFAULT_SOFT_RULE_SETTINGS,
-                minimumAutomatedShiftMinutes: 120,
+                minimumScheduledMinutesPerDay: 120,
+                maximumScheduledMinutesPerDay: 480,
                 breakPolicy: DEFAULT_BREAK_POLICY,
             },
         });
@@ -95,12 +97,17 @@ describe("canonical Crew row mapping", () => {
             .toThrow("employees[0].allow_overtime is invalid");
     });
 
-    it("rejects a missing or invalid automated shift minimum instead of inventing a fallback", () => {
+    it("rejects an invalid business scheduling policy instead of inventing a fallback", () => {
         const rows = canonicalRows();
-        rows.settings.minimum_automated_shift_minutes = 45;
+        rows.settings.minimum_scheduled_minutes_per_day = 45;
 
         expect(() => mapCanonicalWorkspaceRows(BUSINESS_ID, rows))
-            .toThrow("business_settings.minimum_automated_shift_minutes is invalid");
+            .toThrow("business_settings scheduling policy is invalid");
+
+        rows.settings.minimum_scheduled_minutes_per_day = 240;
+        rows.settings.maximum_scheduled_minutes_per_day = 120;
+        expect(() => mapCanonicalWorkspaceRows(BUSINESS_ID, rows))
+            .toThrow("business_settings scheduling policy is invalid");
     });
 
     it("rejects a malformed break policy instead of inventing a fallback", () => {

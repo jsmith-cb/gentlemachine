@@ -14,7 +14,7 @@ function employee(days: number[]): Employee {
         firstName: "Weekend", lastName: "Worker",
         weeklyTargetMinutes: 8 * 60, maxDaysPerWeek: 2,
         allowOvertime: true,
-        maximumPaidMinutesPerDay: 8 * 60,
+        maximumScheduledMinutesPerDay: 8 * 60,
         availability: { days },
     };
 }
