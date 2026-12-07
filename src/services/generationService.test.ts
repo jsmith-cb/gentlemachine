@@ -17,6 +17,7 @@ import {
 import type { Employee, StoreHours, VacationPeriod } from "../types/planning";
 import { createInitialPlannerState } from "../state/plannerState";
 import { evaluateSoftRules } from "./softRulesService";
+import { getEmployeeContractualContributionMinutes } from "./breakPolicyService";
 
 const STORE_OPEN = "10:00";
 const STORE_CLOSE = "20:00";
@@ -1044,5 +1045,88 @@ describe("generateShifts", () => {
             expect(timeToMinutes(lateShift!.start)).toBeGreaterThan(timeToMinutes(STORE_OPEN));
             expect(lateShift?.end).toBe(STORE_CLOSE);
         });
+    });
+
+    it("generates scheduled duration needed for the target contribution without contractual overtime", () => {
+        const state = createInitialPlannerState();
+        const employee = {
+            ...state.employees[0]!, weeklyTargetMinutes: 7 * 60, maxDaysPerWeek: 1,
+            maximumScheduledMinutesPerDay: 8 * 60,
+            availability: { days: [1], earliestStart: "10:00", latestEnd: "18:00" },
+        };
+        const storeHours: StoreHours = {
+            days: [0, 1, 2, 3, 4, 5, 6].map((dayOfWeek) => dayOfWeek === 1
+                ? { dayOfWeek: 1 as const, isOpen: true as const, openTime: "10:00", closeTime: "18:00" }
+                : { dayOfWeek: dayOfWeek as 0 | 2 | 3 | 4 | 5 | 6, isOpen: false as const }),
+        };
+        const breakPolicy = {
+            contractualContributionMode: "exclude-breaks" as const,
+            rules: [{ minimumShiftMinutes: 480, breakMinutes: 60 }],
+        };
+
+        const result = generateShiftsForWeek(
+            [employee], [], storeHours, "2026-03-02", [], state.softRules, [],
+            state.minimumScheduledMinutesPerDay, state.maximumScheduledMinutesPerDay, breakPolicy,
+        );
+
+        expect(result.shifts).toHaveLength(1);
+        expect(getShiftDurationMinutes(result.shifts[0]!)).toBe(8 * 60);
+        expect(getEmployeeContractualContributionMinutes(
+            employee.id, result.shifts, breakPolicy,
+        )).toBe(7 * 60);
+    });
+
+    it("allows a longer scheduled shift when a break threshold lowers contribution to the deficit", () => {
+        const state = createInitialPlannerState();
+        const employee = {
+            ...state.employees[0]!, weeklyTargetMinutes: 3 * 60, maxDaysPerWeek: 1,
+            maximumScheduledMinutesPerDay: 8 * 60,
+            availability: { days: [1], earliestStart: "10:00", latestEnd: "15:00" },
+        };
+        const storeHours: StoreHours = {
+            days: [
+                { dayOfWeek: 0, isOpen: false },
+                { dayOfWeek: 1, isOpen: true, openTime: "10:00", closeTime: "15:00" },
+                { dayOfWeek: 2, isOpen: false }, { dayOfWeek: 3, isOpen: false },
+                { dayOfWeek: 4, isOpen: false }, { dayOfWeek: 5, isOpen: false },
+                { dayOfWeek: 6, isOpen: false },
+            ],
+        };
+        const breakPolicy = {
+            contractualContributionMode: "exclude-breaks" as const,
+            rules: [{ minimumShiftMinutes: 300, breakMinutes: 120 }],
+        };
+
+        const result = generateShiftsForWeek(
+            [employee], [], storeHours, "2026-03-02", [], state.softRules, [],
+            4 * 60 + 30, 8 * 60, breakPolicy,
+        );
+
+        expect(result.shifts).toHaveLength(1);
+        expect(getShiftDurationMinutes(result.shifts[0]!)).toBe(5 * 60);
+        expect(getEmployeeContractualContributionMinutes(
+            employee.id, result.shifts, breakPolicy,
+        )).toBe(3 * 60);
+    });
+
+    it("enforces extension scheduled capacity separately from contractual deficit", () => {
+        const employee = makeEmployee({
+            weeklyTargetMinutes: 5 * 60,
+            availability: { days: [1], earliestStart: "10:00", latestEnd: "18:00" },
+        });
+        const shift = {
+            id: "existing", employeeId: employee.id, date: "2026-03-02",
+            start: "10:00", end: "14:30",
+        };
+        const breakPolicy = {
+            contractualContributionMode: "exclude-breaks" as const,
+            rules: [{ minimumShiftMinutes: 300, breakMinutes: 120 }],
+        };
+
+        const candidate = findContractExtensionCandidate(
+            employee, STORE_HOURS, shift, 60, 8 * 60, breakPolicy, 60,
+        );
+
+        expect(candidate).toBeNull();
     });
 });

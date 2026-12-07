@@ -6,20 +6,18 @@ Required scheduling-integrity work before shared scheduling logic consolidation 
 
 ## Confirmed policy
 
-Scheduling targets and employee overtime use full scheduled shift duration. Inferred breaks remain available for future break planning or time-clock functionality but must not redefine scheduled-hours totals.
+Scheduling boundaries use full scheduled shift duration. Contractual targets and employee overtime use contractual contribution from the active business break policy. These measurements remain distinct.
 
 ## Current scheduling boundary
 
-Active scheduling targets, daily scheduling boundaries, Weekly Planner recommendations, and Generate Planner now use full scheduled duration. The shared business scheduling policy therefore does not depend on inferred break allocation.
+Daily scheduling boundaries, availability, coverage, and workday restrictions use full scheduled duration. Weekly and monthly target progress, Weekly Planner recommendations, overtime, and Generate Planner target fulfillment use per-shift contractual contribution.
 
-## Required future correction
+## Ongoing rule
 
-- keep the break helpers and configurable break calculation service independent;
-- audit future scheduling consumers before choosing scheduled duration, planned working duration, or contractual contribution;
-- rerun Greedy and experimental comparisons under identical scheduled-duration semantics when generator strategy is next evaluated;
-- consolidate shared contractual-balance logic only when doing so preserves these distinct measurements.
-
-The configurable business break policy and its authoritative calculation service now exist, but active scheduling consumers have intentionally not migrated to them. Consolidation must explicitly choose the correct duration measurement for each consumer rather than replacing helpers mechanically.
+- keep scheduled duration, planned working duration, and contractual contribution explicit;
+- calculate contribution per shift before aggregation;
+- audit new consumers instead of replacing duration helpers mechanically;
+- compare scheduling strategies only when both engines use the same contractual accounting policy.
 
 ## Publication dependency
 

@@ -101,6 +101,7 @@ export function generateDraftForEmptyPlanningWeek(state: PlannerState, weekStart
         state.sicknesses,
         state.minimumScheduledMinutesPerDay,
         state.maximumScheduledMinutesPerDay,
+        state.breakPolicy,
     );
 
     if (shifts.length === 0) {

@@ -83,10 +83,10 @@ describe("saving a day plan", () => {
         }];
         state.shifts = [2, 3, 4, 5, 6].map((day) => ({
             id: `shift-${day}`, employeeId: "a", date: `2026-11-0${day}`,
-            start: "10:30", end: "18:30",
+            start: "10:30", end: "18:00",
         }));
         const acceptedOtherShift = { ...state.shifts[0]!, end: "16:30" };
-        const candidate = { ...state.shifts[1]!, end: "19:30" };
+        const candidate = { ...state.shifts[1]!, end: "18:30" };
 
         expect(getDayPlanningTransitionError(
             state, [acceptedOtherShift], [], candidate,

@@ -3,7 +3,6 @@ import {
     getAdjustedMonthlyTargetMinutes,
     getCalendarWeekStartsForMonth,
     getEmployeeDaysWorked,
-    getEmployeeScheduledMinutes,
     getEmployeeWeekSummaries,
     getAdjustedWeeklyTargetMinutes,
     getMonthShifts,
@@ -27,6 +26,7 @@ import {
     shiftsWithCandidate,
 } from "./shiftRules";
 import { getOperatingHoursForDate } from "./storeHoursService";
+import { getEmployeeContractualContributionMinutes } from "./breakPolicyService";
 
 import type {
     PlannerState,
@@ -122,9 +122,11 @@ function getEmployeeWeeklyOvertimeMinutes(
     if (!employee) return 0;
     const weekEnd = addDays(weekStart, 6);
     const shifts = state.shifts.filter(({ date }) => date >= weekStart && date <= weekEnd);
-    const scheduled = getEmployeeScheduledMinutes(employeeId, shifts);
+    const contribution = getEmployeeContractualContributionMinutes(
+        employeeId, shifts, state.breakPolicy,
+    );
     const target = getAdjustedWeeklyTargetMinutes(employee, state.vacations, weekStart, weekEnd);
-    return Math.max(0, scheduled - target);
+    return Math.max(0, contribution - target);
 }
 
 function overtimeIssue(
@@ -138,9 +140,10 @@ function overtimeIssue(
         severity: allowOvertime ? "warning" : "error",
         category: "hours",
         message: allowOvertime
-            ? `${name} is scheduled for ${formatDuration(overtimeMinutes)} hours beyond their weekly contractual working hours.`
-            : `Overtime is disabled for ${name}. Reduce their scheduled working hours by ` +
-                `${formatDuration(overtimeMinutes)} hours to satisfy their weekly contractual working hours.`,
+            ? `${name} has ${formatDuration(overtimeMinutes)} hours of contractual contribution ` +
+                `beyond their weekly contractual target.`
+            : `Overtime is disabled for ${name}. Reduce their contractual contribution by ` +
+                `${formatDuration(overtimeMinutes)} hours to satisfy their weekly contractual target.`,
         employeeId,
         weekStart,
     };
@@ -275,11 +278,13 @@ function validateMonthlyTargets(
         state.shifts, state.selectedYear, state.selectedMonth,
     );
     for (const employee of activeEmployees(state.employees)) {
-        const scheduled = getEmployeeScheduledMinutes(employee.id, monthShifts);
+        const contribution = getEmployeeContractualContributionMinutes(
+            employee.id, monthShifts, state.breakPolicy,
+        );
         const target = getAdjustedMonthlyTargetMinutes(
             employee, state.vacations, state.selectedYear, state.selectedMonth,
         );
-        const difference = scheduled - target;
+        const difference = contribution - target;
         if (difference === 0) continue;
         const absolute = Math.abs(difference);
         const formatted = `${Math.floor(absolute / 60)}:${String(absolute % 60).padStart(2, "0")}`;

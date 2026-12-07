@@ -1,5 +1,6 @@
 import { BREAK_RULES } from "../state/plannerState";
 import { overlapsVacation } from "./vacationService";
+import { getEmployeeContractualContributionMinutes } from "./breakPolicyService";
 
 import type {
     EmployeeMonthSummary,
@@ -262,6 +263,11 @@ export function getEmployeeMonthSummaries(
                     monthShifts,
                 ),
 
+            contractualContributionMinutes:
+                getEmployeeContractualContributionMinutes(
+                    employee.id, monthShifts, state.breakPolicy,
+                ),
+
             daysWorked:
                 getEmployeeDaysWorked(
                     employee.id,
@@ -326,6 +332,10 @@ export function getEmployeeWeekSummaries(
                     employee.id,
                     weekShifts,
                 );
+            const contractualContributionMinutes =
+                getEmployeeContractualContributionMinutes(
+                    employee.id, weekShifts, state.breakPolicy,
+                );
             const targetMinutes = getAdjustedWeeklyTargetMinutes(
                 employee, state.vacations, weekStart, weekEnd,
             );
@@ -340,11 +350,13 @@ export function getEmployeeWeekSummaries(
 
                 scheduledMinutes,
 
+                contractualContributionMinutes,
+
                 targetMinutes:
                     targetMinutes,
 
                 differenceMinutes:
-                    scheduledMinutes -
+                    contractualContributionMinutes -
                     targetMinutes,
 
                 daysWorked:

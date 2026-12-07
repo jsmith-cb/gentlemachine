@@ -95,6 +95,73 @@ export function getShiftBreakMinutes(shift: Shift, policy: BreakPolicy): number 
     return calculateShiftDurations(scheduledDurationMinutes, policy).allocatedBreakMinutes;
 }
 
+export function getShiftContractualContributionMinutes(
+    shift: Shift,
+    policy: BreakPolicy,
+): number {
+    const startMinutes = timeToMinutes(shift.start);
+    const endMinutes = timeToMinutes(shift.end);
+    const scheduledDurationMinutes = startMinutes === null || endMinutes === null
+        ? -1
+        : endMinutes - startMinutes;
+    if (scheduledDurationMinutes < 0 || scheduledDurationMinutes > MAXIMUM_STANDARD_SHIFT_MINUTES ||
+        !isValidBreakPolicy(policy)) return 0;
+    return calculateShiftDurations(scheduledDurationMinutes, policy).contractualContributionMinutes;
+}
+
+export function getEmployeeContractualContributionMinutes(
+    employeeId: string,
+    shifts: readonly Shift[],
+    policy: BreakPolicy,
+): number {
+    return shifts.filter((shift) => shift.employeeId === employeeId)
+        .reduce((total, shift) => total + getShiftContractualContributionMinutes(shift, policy), 0);
+}
+
+/**
+ * Finds the scheduled duration whose contribution gets closest to the requested
+ * contribution without exceeding it. Enumeration is intentional: break
+ * thresholds can make contribution discontinuous.
+ */
+export function findScheduledDurationForContractualContribution(
+    requestedContributionMinutes: number,
+    maximumScheduledMinutes: number,
+    policy: BreakPolicy,
+    minimumScheduledMinutes = 30,
+    incrementMinutes = 30,
+): number {
+    let bestScheduled = 0;
+    let bestContribution = 0;
+    for (let scheduled = minimumScheduledMinutes;
+        scheduled <= maximumScheduledMinutes;
+        scheduled += incrementMinutes) {
+        const contribution = calculateShiftDurations(scheduled, policy).contractualContributionMinutes;
+        if (contribution > requestedContributionMinutes) continue;
+        if (contribution > bestContribution ||
+            (contribution === bestContribution && scheduled > bestScheduled)) {
+            bestScheduled = scheduled;
+            bestContribution = contribution;
+        }
+    }
+    return bestScheduled;
+}
+
+export function getContractualContributionOptions(
+    maximumScheduledMinutes: number,
+    policy: BreakPolicy,
+    minimumScheduledMinutes = 30,
+    incrementMinutes = 30,
+): number[] {
+    const contributions = new Set<number>();
+    for (let scheduled = minimumScheduledMinutes;
+        scheduled <= maximumScheduledMinutes;
+        scheduled += incrementMinutes) {
+        const contribution = calculateShiftDurations(scheduled, policy).contractualContributionMinutes;
+        if (contribution > 0) contributions.add(contribution);
+    }
+    return [...contributions].sort((left, right) => left - right);
+}
+
 function timeToMinutes(value: string): number | null {
     const match = /^(\d{2}):(\d{2})$/.exec(value);
     if (!match) return null;

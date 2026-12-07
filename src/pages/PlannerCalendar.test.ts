@@ -165,7 +165,8 @@ describe("Planner calendar vacation markers", () => {
         state.selectedMonth = 9;
         const html = renderPlannerCalendar(state, null, [], false, [{
             employeeId: "a", weekStart: "2026-09-07", weekEnd: "2026-09-13",
-            scheduledMinutes: 240, targetMinutes: 480, differenceMinutes: -240,
+            scheduledMinutes: 240, contractualContributionMinutes: 240,
+            targetMinutes: 480, differenceMinutes: -240,
             daysWorked: 2, partialMonthWeek: false,
         }]);
 
@@ -184,7 +185,8 @@ describe("Planner calendar vacation markers", () => {
 
         const html = renderPlannerCalendar(state, null, [], false, [{
             employeeId: "a", weekStart: "2026-11-02", weekEnd: "2026-11-07",
-            scheduledMinutes: 0, targetMinutes: 2_100, differenceMinutes: -2_100,
+            scheduledMinutes: 0, contractualContributionMinutes: 0,
+            targetMinutes: 2_100, differenceMinutes: -2_100,
             daysWorked: 0, partialMonthWeek: false,
         }]);
 
@@ -199,12 +201,14 @@ describe("Planner calendar vacation markers", () => {
         const summaries = [
             {
                 employeeId: "a", weekStart: "2026-11-02", weekEnd: "2026-11-07",
-                scheduledMinutes: 1_800, targetMinutes: 2_100, differenceMinutes: -300,
+                scheduledMinutes: 1_800, contractualContributionMinutes: 1_800,
+                targetMinutes: 2_100, differenceMinutes: -300,
                 daysWorked: 4, partialMonthWeek: false,
             },
             {
                 employeeId: "b", weekStart: "2026-11-02", weekEnd: "2026-11-07",
-                scheduledMinutes: 900, targetMinutes: 1_200, differenceMinutes: -300,
+                scheduledMinutes: 900, contractualContributionMinutes: 900,
+                targetMinutes: 1_200, differenceMinutes: -300,
                 daysWorked: 3, partialMonthWeek: false,
             },
         ];

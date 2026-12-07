@@ -40,8 +40,9 @@ export function renderEmployeeWeekDrawer(
                 const name = employeeFullName(employee);
                 const summary = summaries.find((candidate) => candidate.weekStart === weekStart && candidate.employeeId === employee.id);
                 const scheduled = summary?.scheduledMinutes ?? 0;
+                const contractual = summary?.contractualContributionMinutes ?? 0;
                 const target = summary?.targetMinutes ?? employee.weeklyTargetMinutes;
-                const difference = scheduled - target;
+                const difference = contractual - target;
                 const status = difference < 0 ? "under" : difference > 0 ? "over" : "target";
                 const statusText = difference < 0 ? `${formatDifferenceMinutes(difference)} under target`
                     : difference > 0 ? `${formatDifferenceMinutes(difference)} over target` : "Target satisfied";
@@ -50,6 +51,7 @@ export function renderEmployeeWeekDrawer(
                     ${normalizedSearch && !name.toLocaleLowerCase().includes(normalizedSearch) ? "hidden" : ""}>
                     <div class="employee-week-card-heading"><strong>${escapeHtml(name)}</strong><span>${statusText}</span></div>
                     <div class="employee-week-hours"><span><small>Scheduled</small><strong>${formatMinutes(scheduled)}</strong></span>
+                        <span><small>Contractual</small><strong>${formatMinutes(contractual)}</strong></span>
                         <span><small>Target</small><strong>${formatMinutes(target)}</strong></span>
                         <span><small>Difference</small><strong>${formatDifferenceMinutes(difference)}</strong></span></div>
                 </article>`;

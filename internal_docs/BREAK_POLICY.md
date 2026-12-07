@@ -39,9 +39,11 @@ The canonical value is stored in `business_settings.break_policy` as JSONB. The 
 
 Business Settings saves remain aggregate writes and preserve Store Hours, Soft Rules, the business scheduling policy, and break policy together. Existing RLS keeps the value within the authorized business tenant.
 
-## Current scheduling boundary
+## Contractual accounting integration
 
-This milestone establishes configuration and calculation only. It deliberately does not migrate generator, weekly recommendations, overtime validation, daily limits, scheduling totals, vacation, or sickness calculations. Those consumers continue their current behavior until the scheduled-duration accounting consolidation milestone.
+Contractual progress is calculated per shift and then aggregated. Weekly and monthly balances, target guidance, overtime validation, Weekly Planner recommendations, projected shortfalls, and Generate Planner target fulfillment use contractual contribution. Include-breaks mode therefore credits the full scheduled duration, while exclude-breaks mode credits planned working duration.
+
+Scheduling boundaries remain separate. Daily minimums and maximums, availability, coverage, and workday restrictions use full scheduled duration. Candidate evaluation searches permitted scheduled durations and evaluates their actual contribution so break-threshold discontinuities cannot introduce automatic contractual overtime.
 
 ## Historical integrity limitation
 

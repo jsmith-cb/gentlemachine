@@ -396,4 +396,87 @@ describe("weekly employee drag-to-create", () => {
             suggestedShiftMinutes: 0,
         });
     });
+
+    it("uses contractual contribution for balances and recommends scheduled time without overtime", () => {
+        const state = createInitialPlannerState();
+        state.employees = [{
+            ...state.employees[0]!, weeklyTargetMinutes: 7 * 60, maxDaysPerWeek: 1,
+            maximumScheduledMinutesPerDay: 8 * 60,
+            availability: { days: [1], earliestStart: "10:30", latestEnd: "18:30" },
+        }];
+        state.breakPolicy = {
+            contractualContributionMode: "exclude-breaks",
+            rules: [{ minimumShiftMinutes: 480, breakMinutes: 60 }],
+        };
+
+        expect(getWeeklyEmployeeSchedulingBalance(state, "a", "2026-10-12")).toMatchObject({
+            scheduledMinutes: 0,
+            contractualContributionMinutes: 0,
+            remainingMinutes: 7 * 60,
+            suggestedShiftMinutes: 8 * 60,
+        });
+
+        state.shifts = [{
+            id: "full", employeeId: "a", date: "2026-10-12", start: "10:30", end: "18:30",
+        }];
+        expect(getWeeklyEmployeeSchedulingBalance(state, "a", "2026-10-12")).toMatchObject({
+            scheduledMinutes: 8 * 60,
+            contractualContributionMinutes: 7 * 60,
+            remainingMinutes: 0,
+            overMinutes: 0,
+        });
+    });
+
+    it("re-evaluates a destination cap across a discontinuous break threshold", () => {
+        const state = createInitialPlannerState();
+        state.employees = [{
+            ...state.employees[0]!, weeklyTargetMinutes: 3 * 60, maxDaysPerWeek: 1,
+            maximumScheduledMinutesPerDay: 8 * 60,
+            availability: { days: [1], earliestStart: "10:30", latestEnd: "15:00" },
+        }];
+        state.breakPolicy = {
+            contractualContributionMode: "exclude-breaks",
+            rules: [{ minimumShiftMinutes: 300, breakMinutes: 120 }],
+        };
+
+        const proposal = proposeEmployeeShiftForDay(state, "a", "2026-10-12", () => "new");
+
+        expect(proposal).toEqual({
+            valid: true,
+            shift: { id: "new", employeeId: "a", date: "2026-10-12", start: "10:30", end: "13:30" },
+        });
+    });
+
+    it("reports the contractual remainder that cannot be reached on 30-minute increments", () => {
+        const state = createInitialPlannerState();
+        state.employees = [{
+            ...state.employees[0]!, weeklyTargetMinutes: 2 * 60 + 15, maxDaysPerWeek: 1,
+            availability: { days: [1], earliestStart: "10:30", latestEnd: "18:30" },
+        }];
+        state.breakPolicy = { contractualContributionMode: "exclude-breaks", rules: [] };
+
+        expect(getWeeklyEmployeeSchedulingBalance(state, "a", "2026-10-12")).toMatchObject({
+            remainingMinutes: 2 * 60 + 15,
+            suggestedShiftMinutes: 2 * 60,
+            projectedShortfallMinutes: 15,
+        });
+    });
+
+    it("preserves exact contractual contribution while recommending scheduled increments", () => {
+        const state = createInitialPlannerState();
+        state.employees = [{
+            ...state.employees[0]!, weeklyTargetMinutes: 4 * 60 + 45, maxDaysPerWeek: 1,
+            availability: { days: [1], earliestStart: "10:30", latestEnd: "15:30" },
+        }];
+        state.breakPolicy = {
+            contractualContributionMode: "exclude-breaks",
+            rules: [{ minimumShiftMinutes: 300, breakMinutes: 15 }],
+        };
+
+        expect(getWeeklyEmployeeSchedulingBalance(state, "a", "2026-10-12")).toMatchObject({
+            remainingMinutes: 4 * 60 + 45,
+            suggestedShiftMinutes: 5 * 60,
+            projectedShortfallMinutes: 0,
+        });
+    });
 });

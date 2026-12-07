@@ -131,3 +131,33 @@ describe("calendar calculation ranges", () => {
             employeeId === "a" && weekStart === "2026-11-30")?.scheduledMinutes).toBe(35 * 60);
     });
 });
+
+describe("contractual contribution summaries", () => {
+    it("aggregates each shift contribution independently while retaining scheduled duration", () => {
+        const state = createInitialPlannerState([
+            { id: "five", employeeId: "a", date: "2026-09-07", start: "10:00", end: "15:00" },
+            { id: "six", employeeId: "a", date: "2026-09-07", start: "15:00", end: "21:00" },
+        ]);
+        state.selectedYear = 2026;
+        state.selectedMonth = 9;
+        state.breakPolicy = {
+            contractualContributionMode: "exclude-breaks",
+            rules: [
+                { minimumShiftMinutes: 300, breakMinutes: 15 },
+                { minimumShiftMinutes: 360, breakMinutes: 30 },
+            ],
+        };
+
+        const month = getEmployeeMonthSummaries(state).find(({ employeeId }) => employeeId === "a");
+        const week = getEmployeeWeekSummaries(state).find(({ employeeId, weekStart }) =>
+            employeeId === "a" && weekStart === "2026-09-07");
+        expect(month).toMatchObject({
+            scheduledMinutes: 11 * 60,
+            contractualContributionMinutes: 10 * 60 + 15,
+        });
+        expect(week).toMatchObject({
+            scheduledMinutes: 11 * 60,
+            contractualContributionMinutes: 10 * 60 + 15,
+        });
+    });
+});

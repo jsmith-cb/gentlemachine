@@ -29,11 +29,11 @@ The daily maximum is enforced immediately when a proposed edit would increase th
 
 Weekly Planner recommendations consume the same business policy. A new worked day must be capable of reaching the business minimum. Once an Employee already works that day and the combined daily minimum is satisfied, Crew may recommend an additional contiguous block in the normal 30-minute scheduling increment, subject to the effective daily maximum and all other scheduling constraints.
 
-Recommendations remain bounded by the Employee's remaining vacation-adjusted contractual target. They do not automatically introduce overtime. The manager retains control of explicit overtime where the existing overtime policy permits it.
+Recommendations remain bounded by the Employee's remaining vacation-adjusted contractual target, measured using per-shift contractual contribution from the active break policy. Candidate scheduled durations are evaluated through that policy and do not automatically introduce contractual overtime. The manager retains control of explicit overtime where the existing overtime policy permits it.
 
 ## Generate Planner
 
-Generate Planner consumes the business minimum and the Employee's effective daily maximum. New generated worked days must meet the business minimum. Existing generated shifts may be extended in normal 30-minute increments while remaining within availability, the effective daily maximum, and contractual target. This integration changes duration boundaries only; it does not recalibrate the generator's broader strategy.
+Generate Planner consumes the business minimum and the Employee's effective daily maximum as scheduled-duration boundaries. New generated worked days must meet the business minimum. Existing generated shifts may be extended in normal 30-minute increments while remaining within availability, the effective daily maximum, and contractual target. Target progress and before/after extension contribution use the active break policy. This accounting integration does not recalibrate the generator's broader strategy.
 
 ## Historical schedules
 

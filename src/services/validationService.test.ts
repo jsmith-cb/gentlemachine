@@ -82,6 +82,29 @@ describe("sickness shift validation", () => {
     });
 });
 
+describe("contractual contribution validation", () => {
+    it("uses contractual contribution for weekly overtime while retaining scheduled boundaries", () => {
+        const state = createInitialPlannerState();
+        state.selectedYear = 2026;
+        state.selectedMonth = 9;
+        state.employees = [{
+            ...state.employees[0]!, weeklyTargetMinutes: 7 * 60, allowOvertime: false,
+            maxDaysPerWeek: 1,
+        }];
+        state.breakPolicy = {
+            contractualContributionMode: "exclude-breaks",
+            rules: [{ minimumShiftMinutes: 480, breakMinutes: 60 }],
+        };
+        state.shifts = [{
+            id: "eight", employeeId: "a", date: "2026-09-07", start: "10:30", end: "18:30",
+        }];
+
+        const issues = validatePlannerState(state, "2026-01-01");
+        expect(issues.some((issue) => issue.message.startsWith("Overtime is disabled"))).toBe(false);
+        expect(issues.some((issue) => issue.message.includes("Maximum is"))).toBe(false);
+    });
+});
+
 describe("business daily scheduling boundaries", () => {
     it("allows an eight-hour shift", () => {
         const state = createInitialPlannerState();
@@ -222,7 +245,7 @@ describe("employee weekly overtime", () => {
     it("reports allowed overtime as a warning and prohibited overtime as an error", () => {
         expect(validatePlannerState(overtimeState(true))).toContainEqual(expect.objectContaining({
             severity: "warning", weekStart: "2026-10-05",
-            message: expect.stringContaining("scheduled for 1:00 hours beyond"),
+            message: expect.stringContaining("1:00 hours of contractual contribution beyond"),
         }));
         expect(validatePlannerState(overtimeState(false))).toContainEqual(expect.objectContaining({
             severity: "error", weekStart: "2026-10-05",
@@ -359,7 +382,7 @@ describe("cross-month scheduling validation scope", () => {
             expect.objectContaining({ date: "2026-12-02", message: expect.stringContaining("vacation") }),
             expect.objectContaining({ date: "2026-12-03", message: expect.stringContaining("scheduled hours") }),
             expect.objectContaining({ weekStart: "2026-11-30", message: expect.stringContaining("works 4 days") }),
-            expect.objectContaining({ weekStart: "2026-11-30", message: expect.stringContaining("contractual working hours") }),
+            expect.objectContaining({ weekStart: "2026-11-30", message: expect.stringContaining("contractual contribution") }),
             expect.objectContaining({ date: "2026-12-04", category: "coverage" }),
         ]));
     });

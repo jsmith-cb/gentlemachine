@@ -65,6 +65,11 @@ function renderEmployeeSummary(
             </div>
 
             <div class="summary-stat">
+                <strong>${formatMinutes(summary.contractualContributionMinutes)}</strong>
+                <span>month contractual</span>
+            </div>
+
+            <div class="summary-stat">
                 <strong>${summary.saturdaysWorked}</strong>
                 <span>Saturdays</span>
             </div>

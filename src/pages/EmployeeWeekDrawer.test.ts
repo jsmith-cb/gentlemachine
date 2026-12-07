@@ -12,7 +12,8 @@ describe("Employee week drawer", () => {
         });
         const html = renderEmployeeWeekDrawer(state, [{
             employeeId: "a", weekStart: "2026-10-05", weekEnd: "2026-10-11",
-            scheduledMinutes: 240, targetMinutes: 480, differenceMinutes: -240,
+            scheduledMinutes: 240, contractualContributionMinutes: 240,
+            targetMinutes: 480, differenceMinutes: -240,
             daysWorked: 1, partialMonthWeek: false,
         }], "2026-10-05", true, "", "page");
 

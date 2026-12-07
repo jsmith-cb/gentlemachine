@@ -136,7 +136,7 @@ export function renderEmployeePlanningPage(
             state.selectedYear,
             state.selectedMonth,
         );
-        const hoursFromTarget = (summary?.scheduledMinutes ?? 0) - monthlyTargetMinutes;
+        const hoursFromTarget = (summary?.contractualContributionMinutes ?? 0) - monthlyTargetMinutes;
         const targetDirection = hoursFromTarget < 0
             ? "below target"
             : hoursFromTarget > 0
@@ -224,6 +224,7 @@ export function renderEmployeePlanningPage(
                     </div>
                     <div class="employee-summary-metrics">
                         <div><strong>${isNew ? "—" : formatMinutes(summary?.scheduledMinutes ?? 0)}</strong><span>Scheduled this month</span></div>
+                        <div><strong>${isNew ? "—" : formatMinutes(summary?.contractualContributionMinutes ?? 0)}</strong><span>Contractual this month</span></div>
                         <div><strong>${isNew ? "—" : `${formatMinutes(Math.abs(hoursFromTarget))} ${targetDirection}`}</strong><span>Monthly target after vacation</span></div>
                         <div><strong>${isNew ? "—" : employeeVacations.length ? `${employeeVacations.length} planned` : "None planned"}</strong><span>Vacation</span></div>
                     </div>

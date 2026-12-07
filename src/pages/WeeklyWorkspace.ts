@@ -130,7 +130,9 @@ export function renderWeeklyWorkspace(
             const direction = summary.differenceMinutes < 0 ? "under" : "over";
             return `${employee ? employeeFullName(employee) : summary.employeeId} is ` +
                 `${formatMinutes(Math.abs(summary.differenceMinutes))} ${direction} their weekly target ` +
-                `(${formatMinutes(summary.scheduledMinutes)} scheduled / ${formatMinutes(summary.targetMinutes)} target).`;
+                `(${formatMinutes(summary.contractualContributionMinutes)} contractual / ` +
+                `${formatMinutes(summary.targetMinutes)} target; ` +
+                `${formatMinutes(summary.scheduledMinutes)} scheduled).`;
         });
     return `<dialog class="weekly-workspace-dialog" id="weekly-workspace-dialog"
         aria-labelledby="weekly-workspace-title">
@@ -216,12 +218,12 @@ function renderRoster(
             const name = employeeFullName(employee);
             const balance = getWeeklyEmployeeSchedulingBalance(state, employee.id, weekStart);
             const status = balance.overMinutes > 0
-                ? `${formatMinutes(balance.overMinutes)} over target`
+                ? `${formatMinutes(balance.overMinutes)} contractual over target`
                 : balance.remainingMinutes === 0
                     ? "On target"
-                    : `${formatMinutes(balance.remainingMinutes)} remaining`;
+                    : `${formatMinutes(balance.remainingMinutes)} contractual remaining`;
             const next = balance.suggestedShiftMinutes > 0
-                ? `Next ${formatMinutes(balance.suggestedShiftMinutes)}`
+                ? `Next scheduled ${formatMinutes(balance.suggestedShiftMinutes)}`
                 : balance.automationUnavailableReason ?? "No automatic shift recommendation";
             const balanceClass = balance.overMinutes > 0
                 ? " weekly-roster-balance--over"
@@ -232,7 +234,7 @@ function renderRoster(
             const capacity = `Current days ${formatMinutes(balance.existingWorkdayCapacityMinutes)} · ` +
                 `New days ${formatMinutes(balance.additionalWorkdayCapacityMinutes)}`;
             const shortfall = balance.projectedShortfallMinutes > 0
-                ? ` · ${formatMinutes(balance.projectedShortfallMinutes)} projected shortfall` : "";
+                ? ` · ${formatMinutes(balance.projectedShortfallMinutes)} contractual shortfall` : "";
             const detail = `${status}. ${formatMinutes(balance.existingWorkdayCapacityMinutes)} capacity remains ` +
                 `on ${balance.existingWorkdaysWithCapacity} scheduled days; ` +
                 `${formatMinutes(balance.additionalWorkdayCapacityMinutes)} capacity remains on additional days. ` +
@@ -252,14 +254,15 @@ function renderRoster(
 }
 
 function renderTotals(state: PlannerState, summaries: EmployeeWeekSummary[], weekStart: string): string {
-    return `<details class="weekly-totals"><summary><span class="weekly-totals-title">Employee shift totals <i aria-hidden="true">⌄</i></span><small>Scheduled / target</small></summary>
+    return `<details class="weekly-totals"><summary><span class="weekly-totals-title">Employee shift totals <i aria-hidden="true">⌄</i></span><small>Contractual / target · Scheduled</small></summary>
         <div class="weekly-totals-grid">${state.employees.filter(({ status }) => status === "active").map((employee) => {
             const summary = summaries.find((candidate) => candidate.weekStart === weekStart && candidate.employeeId === employee.id);
             const scheduled = summary?.scheduledMinutes ?? 0;
+            const contractual = summary?.contractualContributionMinutes ?? 0;
             const target = summary?.targetMinutes ?? employee.weeklyTargetMinutes;
-            const difference = scheduled - target;
+            const difference = contractual - target;
             return `<div class="weekly-total-row"><strong>${escapeHtml(employeeFullName(employee))}</strong>
-                <span>${formatMinutes(scheduled)} / ${formatMinutes(target)}</span>
+                <span>${formatMinutes(contractual)} / ${formatMinutes(target)} · ${formatMinutes(scheduled)} scheduled</span>
                 <small class="weekly-total-${difference < 0 ? "under" : difference > 0 ? "over" : "clear"}">${difference === 0 ? "Target satisfied" : formatDifferenceMinutes(difference)}</small></div>`;
         }).join("")}</div>
     </details>`;

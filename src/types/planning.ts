@@ -98,6 +98,7 @@ export interface PlannerState {
 export interface EmployeeMonthSummary {
     employeeId: string;
     scheduledMinutes: number;
+    contractualContributionMinutes: number;
     daysWorked: number;
     saturdaysWorked: number;
 }
@@ -107,6 +108,7 @@ export interface EmployeeWeekSummary {
     weekStart: string;
     weekEnd: string;
     scheduledMinutes: number;
+    contractualContributionMinutes: number;
     targetMinutes: number;
     differenceMinutes: number;
     daysWorked: number;

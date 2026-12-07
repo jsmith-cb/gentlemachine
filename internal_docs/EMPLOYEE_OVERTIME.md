@@ -2,9 +2,10 @@
 
 ## Authoritative weekly calculation
 
-Overtime is scheduled time above an Employee's vacation-adjusted weekly contractual target. Crew uses the existing `getAdjustedWeeklyTargetMinutes()` calculation and complete Monday–Sunday scheduling weeks.
+Overtime is contractual contribution above an Employee's vacation-adjusted weekly contractual target. Crew uses the existing `getAdjustedWeeklyTargetMinutes()` calculation and complete Monday–Sunday scheduling weeks.
 
-- Every shift contributes its full scheduled start-to-end duration.
+- Every shift contributes according to the active business break policy. Include-breaks mode contributes full scheduled duration; exclude-breaks mode contributes scheduled duration minus the allocated break.
+- Contribution is calculated per shift before weekly aggregation.
 - Recognized vacation reduces the weekly target through the existing vacation adjustment.
 - Sickness blocks scheduling but does not reduce the contractual target.
 - Month, year, Store Hours, and visible calendar columns do not change the weekly boundary.

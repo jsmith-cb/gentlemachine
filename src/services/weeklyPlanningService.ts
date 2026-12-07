@@ -11,11 +11,18 @@ import { getEffectiveMaximumScheduledMinutesPerDay } from "./shiftRules";
 import { validateShiftChange } from "./validationService";
 import type { Employee, PlannerState, Shift, ValidationIssue } from "../types/planning";
 import { DEFAULT_MINIMUM_SCHEDULED_MINUTES_PER_DAY } from "./schedulingPolicyService";
+import {
+    calculateShiftDurations,
+    findScheduledDurationForContractualContribution,
+    getContractualContributionOptions,
+    getEmployeeContractualContributionMinutes,
+} from "./breakPolicyService";
 
 const SCHEDULING_INCREMENT_MINUTES = 30;
 export interface WeeklyEmployeeSchedulingBalance {
     targetMinutes: number;
     scheduledMinutes: number;
+    contractualContributionMinutes: number;
     remainingMinutes: number;
     overMinutes: number;
     remainingAllowableWorkdays: number;
@@ -28,6 +35,7 @@ export interface WeeklyEmployeeSchedulingBalance {
     additionalWorkdayCapacityMinutes: number;
     availableCapacityMinutes: number;
     automatedCapacityMinutes: number;
+    automatedContractualCapacityMinutes: number;
     projectedShortfallMinutes: number;
     automationUnavailableReason: string | null;
 }
@@ -109,17 +117,6 @@ function daySchedulingCapacity(state: PlannerState, employee: Employee, date: st
     };
 }
 
-function roundedSuggestedDuration(
-    remainingMinutes: number,
-    plannedDays: number,
-    minimumRecommendedMinutes: number,
-): number {
-    if (remainingMinutes < minimumRecommendedMinutes || plannedDays <= 0) return 0;
-    const average = remainingMinutes / plannedDays;
-    const rounded = Math.floor(average / SCHEDULING_INCREMENT_MINUTES) * SCHEDULING_INCREMENT_MINUTES;
-    return Math.min(remainingMinutes, Math.max(minimumRecommendedMinutes, rounded));
-}
-
 type DayCapacity = {
     existingWorkday: boolean;
     capacity: number;
@@ -144,6 +141,16 @@ export function estimateWeeklyCapacityPlan(
         const blockCapacities = day.blockCapacities.filter((minutes) => minutes >= minimumBlock);
         return { ...day, blockCapacities, capacity: blockCapacities.reduce((total, minutes) => total + minutes, 0) };
     }).filter(({ capacity }) => capacity > 0);
+    return planEligibleCapacities(
+        automationEligibleDays, remainingMinutes, remainingAllowableWorkdays,
+    );
+}
+
+function planEligibleCapacities(
+    automationEligibleDays: readonly DayCapacity[],
+    remainingMinutes: number,
+    remainingAllowableWorkdays: number,
+): ReturnType<typeof estimateWeeklyCapacityPlan> {
     const existingDays = automationEligibleDays.filter(({ existingWorkday }) => existingWorkday);
     const allowedAdditionalDays = automationEligibleDays.filter(({ existingWorkday }) => !existingWorkday)
         .sort((left, right) => right.capacity - left.capacity)
@@ -169,6 +176,84 @@ export function estimateWeeklyCapacityPlan(
     return { existingDays, allowedAdditionalDays, plannedAdditionalDays, plannedShiftBlocks };
 }
 
+function estimateWeeklyContractualCapacityPlan(
+    capacitiesByDay: readonly DayCapacity[],
+    remainingMinutes: number,
+    remainingAllowableWorkdays: number,
+    minimumScheduledMinutesPerDay: number,
+    state: PlannerState,
+): ReturnType<typeof estimateWeeklyCapacityPlan> {
+    const contractualCapacities = capacitiesByDay.map((day) => {
+        const minimumBlock = day.existingWorkday
+            ? SCHEDULING_INCREMENT_MINUTES
+            : minimumScheduledMinutesPerDay;
+        const eligibleScheduledBlocks = day.blockCapacities.filter((minutes) => minutes >= minimumBlock);
+        const blockCapacities = eligibleScheduledBlocks.map((minutes) => {
+            const scheduled = findScheduledDurationForContractualContribution(
+                Number.MAX_SAFE_INTEGER, minutes, state.breakPolicy,
+                minimumBlock, SCHEDULING_INCREMENT_MINUTES,
+            );
+            return calculateShiftDurations(
+                scheduled, state.breakPolicy,
+            ).contractualContributionMinutes;
+        });
+        return {
+            existingWorkday: day.existingWorkday,
+            capacity: blockCapacities.reduce((total, minutes) => total + minutes, 0),
+            blockCapacities,
+        };
+    });
+    return planEligibleCapacities(
+        contractualCapacities.filter(({ capacity }) => capacity > 0),
+        remainingMinutes,
+        remainingAllowableWorkdays,
+    );
+}
+
+function getAchievableAutomatedContribution(
+    capacitiesByDay: readonly DayCapacity[],
+    remainingMinutes: number,
+    remainingAllowableWorkdays: number,
+    minimumScheduledMinutesPerDay: number,
+    state: PlannerState,
+): number {
+    const days = capacitiesByDay.map((day) => {
+        const minimum = day.existingWorkday
+            ? SCHEDULING_INCREMENT_MINUTES
+            : minimumScheduledMinutesPerDay;
+        const blocks = day.blockCapacities
+            .filter((capacity) => capacity >= minimum)
+            .map((capacity) => getContractualContributionOptions(
+                capacity, state.breakPolicy, minimum, SCHEDULING_INCREMENT_MINUTES,
+            ))
+            .filter((options) => options.length > 0);
+        return {
+            existingWorkday: day.existingWorkday,
+            blocks,
+            maximumContribution: blocks.reduce(
+                (total, options) => total + Math.max(...options), 0,
+            ),
+        };
+    }).filter(({ maximumContribution }) => maximumContribution > 0);
+    const selectedDays = [
+        ...days.filter(({ existingWorkday }) => existingWorkday),
+        ...days.filter(({ existingWorkday }) => !existingWorkday)
+            .sort((left, right) => right.maximumContribution - left.maximumContribution)
+            .slice(0, remainingAllowableWorkdays),
+    ];
+    let achievable = new Set([0]);
+    for (const options of selectedDays.flatMap(({ blocks }) => blocks)) {
+        const next = new Set(achievable);
+        for (const current of achievable) {
+            for (const contribution of options) {
+                if (current + contribution <= remainingMinutes) next.add(current + contribution);
+            }
+        }
+        achievable = next;
+    }
+    return Math.max(...achievable);
+}
+
 export function getWeeklyEmployeeSchedulingBalance(
     state: PlannerState,
     employeeId: string,
@@ -182,10 +267,13 @@ export function getWeeklyEmployeeSchedulingBalance(
     const scheduledMinutes = weekShifts.reduce(
         (total, shift) => total + getShiftDurationMinutes(shift), 0,
     );
+    const contractualContributionMinutes = getEmployeeContractualContributionMinutes(
+        employeeId, weekShifts, state.breakPolicy,
+    );
     const targetMinutes = getAdjustedWeeklyTargetMinutes(
         employee, state.vacations, weekStart, weekEnd,
     );
-    const remainingMinutes = Math.max(0, targetMinutes - scheduledMinutes);
+    const remainingMinutes = Math.max(0, targetMinutes - contractualContributionMinutes);
     const minimumScheduledMinutesPerDay = state.minimumScheduledMinutesPerDay;
     const daysWorked = new Set(weekShifts.map(({ date }) => date));
     const remainingAllowableWorkdays = Math.max(0, employee.maxDaysPerWeek - daysWorked.size);
@@ -200,8 +288,12 @@ export function getWeeklyEmployeeSchedulingBalance(
             };
         })
         .filter(({ capacity }) => capacity > 0);
-    const capacityPlan = estimateWeeklyCapacityPlan(
+    const capacityPlan = estimateWeeklyContractualCapacityPlan(
         capacitiesByDay, remainingMinutes, remainingAllowableWorkdays,
+        minimumScheduledMinutesPerDay, state,
+    );
+    const scheduledCapacityPlan = estimateWeeklyCapacityPlan(
+        capacitiesByDay, Number.MAX_SAFE_INTEGER, remainingAllowableWorkdays,
         minimumScheduledMinutesPerDay,
     );
     const existingWorkdayCapacities = capacitiesByDay.filter(({ existingWorkday }) => existingWorkday);
@@ -215,34 +307,48 @@ export function getWeeklyEmployeeSchedulingBalance(
         (total, { capacity }) => total + capacity, 0,
     );
     const availableCapacityMinutes = existingWorkdayCapacityMinutes + additionalWorkdayCapacityMinutes;
-    const automatedCapacityMinutes = [...capacityPlan.existingDays, ...capacityPlan.allowedAdditionalDays]
+    const automatedContractualCapacityMinutes = [
+        ...capacityPlan.existingDays, ...capacityPlan.allowedAdditionalDays,
+    ]
         .reduce((total, { capacity }) => total + capacity, 0);
-    const shortfallCapacityMinutes = remainingMinutes >= minimumScheduledMinutesPerDay
-        ? automatedCapacityMinutes
-        : capacityPlan.existingDays.reduce((total, { capacity }) => total + capacity, 0);
+    const automatedCapacityMinutes = [
+        ...scheduledCapacityPlan.existingDays, ...scheduledCapacityPlan.allowedAdditionalDays,
+    ].reduce((total, { capacity }) => total + capacity, 0);
     const plannedShiftBlocks = capacityPlan.plannedShiftBlocks;
     const plannedWorkingDays = remainingMinutes === 0 ? 0 : capacityPlan.plannedAdditionalDays.length;
-    const feasibleAutomatedMinutes = Math.min(remainingMinutes, shortfallCapacityMinutes);
+    const feasibleAutomatedMinutes = getAchievableAutomatedContribution(
+        capacitiesByDay, remainingMinutes, remainingAllowableWorkdays,
+        minimumScheduledMinutesPerDay, state,
+    );
     const minimumRecommendedMinutes = capacityPlan.existingDays.length > 0
         ? SCHEDULING_INCREMENT_MINUTES
         : minimumScheduledMinutesPerDay;
-    const suggestedShiftMinutes = roundedSuggestedDuration(
-        feasibleAutomatedMinutes, plannedShiftBlocks, minimumRecommendedMinutes,
+    const requestedContribution = plannedShiftBlocks > 0
+        ? feasibleAutomatedMinutes / plannedShiftBlocks
+        : 0;
+    const maximumBlockCapacity = Math.max(0, ...capacitiesByDay.flatMap(({ blockCapacities }) => blockCapacities));
+    const suggestedShiftMinutes = findScheduledDurationForContractualContribution(
+        requestedContribution, maximumBlockCapacity, state.breakPolicy,
+        minimumRecommendedMinutes, SCHEDULING_INCREMENT_MINUTES,
     );
     const automationUnavailableReason = suggestedShiftMinutes > 0
-        ? null
-        : remainingMinutes <= 0
-            ? "Contractual target reached. Use Day Planning to schedule explicit overtime."
-            : remainingMinutes < minimumScheduledMinutesPerDay
-                ? `The remaining contractual hours are below the ${formatDuration(minimumScheduledMinutesPerDay)} minimum hours required for a new worked day.`
-                : automatedCapacityMinutes === 0 && availableCapacityMinutes > 0
+            ? null
+            : remainingMinutes <= 0
+                ? "Contractual target reached. Use Day Planning to schedule explicit overtime."
+                : feasibleAutomatedMinutes === 0 && capacityPlan.existingDays.length === 0 &&
+                    remainingMinutes < minimumScheduledMinutesPerDay
+                    ? `The remaining contractual hours are below the ${formatDuration(minimumScheduledMinutesPerDay)} minimum hours required for a new worked day.`
+                : automatedContractualCapacityMinutes === 0 && availableCapacityMinutes > 0
                     ? `No contiguous availability can satisfy the ${formatDuration(minimumScheduledMinutesPerDay)} minimum hours required for a new worked day.`
-                    : "This employee has no remaining scheduling capacity this week.";
+                    : feasibleAutomatedMinutes === 0 && availableCapacityMinutes > 0
+                        ? "No permitted scheduled duration can add contractual hours without exceeding the target."
+                        : "This employee has no remaining scheduling capacity this week.";
     return {
         targetMinutes,
         scheduledMinutes,
+        contractualContributionMinutes,
         remainingMinutes,
-        overMinutes: Math.max(0, scheduledMinutes - targetMinutes),
+        overMinutes: Math.max(0, contractualContributionMinutes - targetMinutes),
         remainingAllowableWorkdays,
         remainingWorkableDays: allAdditionalWorkdayCapacities.length,
         existingWorkdaysWithCapacity: existingWorkdayCapacities.length,
@@ -253,6 +359,7 @@ export function getWeeklyEmployeeSchedulingBalance(
         additionalWorkdayCapacityMinutes,
         availableCapacityMinutes,
         automatedCapacityMinutes,
+        automatedContractualCapacityMinutes,
         projectedShortfallMinutes: Math.max(0, remainingMinutes - feasibleAutomatedMinutes),
         automationUnavailableReason,
     };
@@ -301,11 +408,15 @@ export function proposeEmployeeShiftForDay(
             issues: [],
         };
     }
-    const desiredDuration = Math.min(
-        suggestedDuration,
-        capacity.capacity,
+    const maximumDesiredDuration = Math.min(suggestedDuration, capacity.capacity);
+    const minimumPlacement = alreadyWorksThisDay
+        ? SCHEDULING_INCREMENT_MINUTES
+        : state.minimumScheduledMinutesPerDay;
+    const desiredDuration = findScheduledDurationForContractualContribution(
+        balance.remainingMinutes, maximumDesiredDuration, state.breakPolicy,
+        minimumPlacement, SCHEDULING_INCREMENT_MINUTES,
     );
-    if (!alreadyWorksThisDay && desiredDuration < state.minimumScheduledMinutesPerDay) {
+    if (desiredDuration < minimumPlacement) {
         return {
             valid: false,
             message: `This day does not have enough remaining capacity to reach the ` +
@@ -313,9 +424,6 @@ export function proposeEmployeeShiftForDay(
             issues: [],
         };
     }
-    const minimumPlacement = alreadyWorksThisDay
-        ? SCHEDULING_INCREMENT_MINUTES
-        : state.minimumScheduledMinutesPerDay;
     const candidates = [...preferredIntervals(capacity.intervals, employee, date), ...capacity.intervals]
         .filter((interval) => interval.end - interval.start >= minimumPlacement);
     const fitting = candidates.find((interval) => interval.end - interval.start >= desiredDuration);
@@ -330,7 +438,13 @@ export function proposeEmployeeShiftForDay(
             issues: [],
         };
     }
-    const duration = Math.min(desiredDuration, placement.end - placement.start);
+    const duration = findScheduledDurationForContractualContribution(
+        balance.remainingMinutes,
+        Math.min(desiredDuration, placement.end - placement.start),
+        state.breakPolicy,
+        minimumPlacement,
+        SCHEDULING_INCREMENT_MINUTES,
+    );
     if (duration < minimumPlacement) {
         return {
             valid: false,

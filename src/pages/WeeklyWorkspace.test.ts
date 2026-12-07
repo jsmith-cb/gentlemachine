@@ -160,12 +160,14 @@ describe("Weekly workspace", () => {
         const html = renderWeeklyWorkspace(state, "2026-11-02", [
             {
                 employeeId: "a", weekStart: "2026-11-02", weekEnd: "2026-11-08",
-                scheduledMinutes: 1_800, targetMinutes: 2_100, differenceMinutes: -300,
+                scheduledMinutes: 1_800, contractualContributionMinutes: 1_800,
+                targetMinutes: 2_100, differenceMinutes: -300,
                 daysWorked: 4, partialMonthWeek: false,
             },
             {
                 employeeId: "b", weekStart: "2026-11-02", weekEnd: "2026-11-08",
-                scheduledMinutes: 900, targetMinutes: 1_200, differenceMinutes: -300,
+                scheduledMinutes: 900, contractualContributionMinutes: 900,
+                targetMinutes: 1_200, differenceMinutes: -300,
                 daysWorked: 3, partialMonthWeek: false,
             },
         ]);
@@ -185,8 +187,8 @@ describe("Weekly workspace", () => {
 
         const html = renderWeeklyWorkspace(state, "2026-11-02");
 
-        expect(html).toContain("20:00 remaining");
-        expect(html).toContain("3 new days planned · Next 6:30");
+        expect(html).toContain("20:00 contractual remaining");
+        expect(html).toContain("3 new days planned · Next scheduled 6:30");
         expect(html).toContain("Current days 0:00 · New days 40:00");
         expect(html).toContain("6 additional workable days; 5 additional days allowed");
     });

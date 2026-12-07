@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
     calculateShiftDurations,
     DEFAULT_BREAK_POLICY,
+    findScheduledDurationForContractualContribution,
     getShiftBreakMinutes,
     isValidBreakPolicy,
 } from "./breakPolicyService";
@@ -116,5 +117,16 @@ describe("break policy", () => {
             contractualContributionMode: "exclude-breaks",
             rules: [{ minimumShiftMinutes: 60, breakMinutes: 60 }],
         })).toThrow("Break policy configuration is invalid.");
+    });
+
+    it("searches discontinuous break thresholds without assuming monotonic contribution", () => {
+        const policy = {
+            contractualContributionMode: "exclude-breaks" as const,
+            rules: [{ minimumShiftMinutes: 300, breakMinutes: 120 }],
+        };
+
+        expect(calculateShiftDurations(270, policy).contractualContributionMinutes).toBe(270);
+        expect(calculateShiftDurations(300, policy).contractualContributionMinutes).toBe(180);
+        expect(findScheduledDurationForContractualContribution(270, 300, policy)).toBe(270);
     });
 });
