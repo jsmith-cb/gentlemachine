@@ -6,6 +6,7 @@ import {
     getWeeklyEmployeeSchedulingBalance,
 } from "../services/weeklyPlanningService";
 import type { EmployeeWeekSummary, PlannerState, Shift, ValidationIssue } from "../types/planning";
+import { getShiftBreakMinutes } from "../services/breakPolicyService";
 
 const DAY_LABELS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
 
@@ -76,12 +77,13 @@ function renderMiniTimeline(state: PlannerState, date: string): string {
                 const top = ((clippedStart - opening) / duration) * 100;
                 const height = ((clippedEnd - clippedStart) / duration) * 100;
                 const width = 100 / lanes;
+                const breakMinutes = getShiftBreakMinutes(shift, state.breakPolicy);
                 return `<article class="weekly-mini-shift" data-edit-week-shift="${escapeHtml(shift.id)}"
                     data-edit-week-date="${escapeHtml(date)}"
                     style="top:${top}%;height:${height}%;left:${lane * width}%;width:${width}%"
                     role="button" tabindex="0" aria-label="Adjust shift for ${escapeHtml(name)}, ${escapeHtml(shift.start)} to ${escapeHtml(shift.end)}. Double-click to open Day Planning.">
                     <span class="weekly-mini-resize weekly-mini-resize--start" data-week-resize="start" aria-hidden="true"></span>
-                    <div><strong>${escapeHtml(name)}</strong><span class="weekly-mini-shift-time" data-week-shift-time>${escapeHtml(shift.start)}–${escapeHtml(shift.end)}</span></div>
+                    <div><strong>${escapeHtml(name)}</strong><span class="weekly-mini-shift-time" data-week-shift-time>${escapeHtml(shift.start)}\n${escapeHtml(shift.end)}</span>${breakMinutes > 0 ? `<span class="weekly-mini-shift-break" data-week-shift-break aria-label="Break: ${breakMinutes} minutes"><span aria-hidden="true">☕</span> ${breakMinutes} min</span>` : ""}</div>
                     <button type="button" data-delete-shift="${escapeHtml(shift.id)}"
                         aria-label="Delete shift for ${escapeHtml(name)}">×</button>
                     <span class="weekly-mini-resize weekly-mini-resize--end" data-week-resize="end" aria-hidden="true"></span>

@@ -3,14 +3,14 @@ import {
     breakPolicySettingsSignature,
     firstUnusedStandardThreshold,
     formatSettingsDuration,
+    getBreakPolicyPreviewRows,
     parseBreakPolicyInput,
-    parsePreviewDuration,
     standardBreakDurationOptions,
     standardShiftDurationOptions,
 } from "./SettingsPage";
 
 describe("Break Policy settings input", () => {
-    it("distinguishes empty rule inputs from explicit zero", () => {
+    it("rejects empty and unsupported zero-minute rule inputs", () => {
         expect(parseBreakPolicyInput("include-breaks", [{
             minimumShiftMinutes: "300",
             breakMinutes: "",
@@ -22,10 +22,7 @@ describe("Break Policy settings input", () => {
         expect(parseBreakPolicyInput("include-breaks", [{
             minimumShiftMinutes: "300",
             breakMinutes: "0",
-        }])).toEqual({
-            contractualContributionMode: "include-breaks",
-            rules: [{ minimumShiftMinutes: 300, breakMinutes: 0 }],
-        });
+        }])).toBeNull();
     });
 
     it("rejects missing and fractional inputs before constructing policy data", () => {
@@ -36,36 +33,67 @@ describe("Break Policy settings input", () => {
         }])).toBeNull();
     });
 
-    it("preserves valid integer-minute values outside the standard UI increments", () => {
+    it("rejects unsupported break durations while preserving valid threshold precision", () => {
         expect(parseBreakPolicyInput("exclude-breaks", [{
             minimumShiftMinutes: "301",
             breakMinutes: "17",
+        }])).toBeNull();
+        expect(parseBreakPolicyInput("exclude-breaks", [{
+            minimumShiftMinutes: "301",
+            breakMinutes: "15",
         }])).toEqual({
             contractualContributionMode: "exclude-breaks",
-            rules: [{ minimumShiftMinutes: 301, breakMinutes: 17 }],
+            rules: [{ minimumShiftMinutes: 301, breakMinutes: 15 }],
         });
     });
 
-    it("distinguishes an empty preview from an explicit zero-minute duration", () => {
-        expect(parsePreviewDuration(undefined)).toBeNull();
-        expect(parsePreviewDuration("")).toBeNull();
-        expect(parsePreviewDuration("   ")).toBeNull();
-        expect(parsePreviewDuration("0")).toBe(0);
-        expect(parsePreviewDuration("300.5")).toBeNull();
+    it("derives sorted preview rows from the current policy", () => {
+        const rows = getBreakPolicyPreviewRows({
+            contractualContributionMode: "include-breaks",
+            rules: [
+                { minimumShiftMinutes: 420, breakMinutes: 45 },
+                { minimumShiftMinutes: 300, breakMinutes: 15 },
+                { minimumShiftMinutes: 360, breakMinutes: 30 },
+            ],
+        });
+
+        expect(rows).toEqual([
+            { scheduledDurationMinutes: 300, allocatedBreakMinutes: 15, plannedWorkingMinutes: 285,
+                contractualContributionMinutes: 300 },
+            { scheduledDurationMinutes: 360, allocatedBreakMinutes: 30, plannedWorkingMinutes: 330,
+                contractualContributionMinutes: 360 },
+            { scheduledDurationMinutes: 420, allocatedBreakMinutes: 45, plannedWorkingMinutes: 375,
+                contractualContributionMinutes: 420 },
+        ]);
     });
 
-    it("excludes transient preview duration from break-policy dirty state", () => {
+    it("recalculates contractual preview values for exclude-breaks mode", () => {
+        expect(getBreakPolicyPreviewRows({
+            contractualContributionMode: "exclude-breaks",
+            rules: [{ minimumShiftMinutes: 301, breakMinutes: 15 }],
+        })).toEqual([{
+            scheduledDurationMinutes: 301,
+            allocatedBreakMinutes: 15,
+            plannedWorkingMinutes: 286,
+            contractualContributionMinutes: 286,
+        }]);
+    });
+
+    it("supports an empty rule collection", () => {
+        expect(getBreakPolicyPreviewRows({ contractualContributionMode: "include-breaks", rules: [] })).toEqual([]);
+    });
+
+    it("derives break-policy dirty state only from persisted configuration", () => {
         const configuration = {
             contractualContributionMode: "include-breaks",
             rules: [{ minimumShiftMinutes: "300", breakMinutes: "15" }],
         };
-        const baseline = breakPolicySettingsSignature({ ...configuration, previewDuration: "480" });
+        const baseline = breakPolicySettingsSignature(configuration);
 
-        expect(breakPolicySettingsSignature({ ...configuration, previewDuration: "0" })).toBe(baseline);
+        expect(breakPolicySettingsSignature(configuration)).toBe(baseline);
         expect(breakPolicySettingsSignature({
             ...configuration,
             rules: [{ minimumShiftMinutes: "300", breakMinutes: "30" }],
-            previewDuration: "480",
         })).not.toBe(baseline);
     });
 
@@ -83,15 +111,14 @@ describe("Break Policy settings input", () => {
         expect(standardShiftDurationOptions(37, true)).toEqual(expect.arrayContaining([0, 37, 480]));
     });
 
-    it("provides five-minute break selections below the threshold", () => {
-        const options = standardBreakDurationOptions(60);
-        expect(options).toEqual([0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55]);
-        expect(options).not.toContain(60);
+    it("provides only the approved break durations below the threshold", () => {
+        expect(standardBreakDurationOptions(480)).toEqual([15, 30, 45, 60, 75, 90, 120]);
+        expect(standardBreakDurationOptions(60)).toEqual([15, 30, 45]);
+        expect(standardBreakDurationOptions(30)).toEqual([15]);
     });
 
-    it("preserves off-increment and newly invalid selected break values without changing them", () => {
-        expect(standardBreakDurationOptions(60, 17)).toContain(17);
-        expect(standardBreakDurationOptions(30, 45)).toContain(45);
+    it("does not expose zero, off-list, or threshold-equal break durations", () => {
+        expect(standardBreakDurationOptions(480)).not.toEqual(expect.arrayContaining([0, 17, 480]));
     });
 
     it("selects the first unused standard threshold and reports exhaustion", () => {

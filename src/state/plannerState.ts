@@ -119,6 +119,7 @@ export function createInitialPlannerState(
     providedSicknesses: SicknessPeriod[] = [],
     minimumScheduledMinutesPerDay = DEFAULT_MINIMUM_SCHEDULED_MINUTES_PER_DAY,
     maximumScheduledMinutesPerDay = DEFAULT_MAXIMUM_SCHEDULED_MINUTES_PER_DAY,
+    providedBreakPolicy = DEFAULT_BREAK_POLICY,
 ): PlannerState {
     const now = new Date();
 
@@ -129,6 +130,7 @@ export function createInitialPlannerState(
         softRules: providedSoftRules,
         minimumScheduledMinutesPerDay,
         maximumScheduledMinutesPerDay,
+        breakPolicy: providedBreakPolicy,
         employees: providedEmployees ?? EMPLOYEES,
         shifts: providedShifts ?? [],
         vacations: providedVacations ?? [],

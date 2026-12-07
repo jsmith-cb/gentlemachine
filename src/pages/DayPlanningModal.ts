@@ -10,6 +10,7 @@ import { timeToMinutes } from "../services/hoursService";
 import { validateShift } from "../services/validationService";
 import { getOperatingHoursForDate } from "../services/storeHoursService";
 import type { PlannerState, Shift } from "../types/planning";
+import { getShiftBreakMinutes } from "../services/breakPolicyService";
 
 const SLOT_MINUTES = 30;
 const SLOT_HEIGHT = 42;
@@ -145,6 +146,7 @@ export function attachDayPlanningModal(
             const isPending = drafts.has(shift.id);
             const top = Math.max(0, (timeToMinutes(shift.start) - opening) / SLOT_MINUTES * SLOT_HEIGHT);
             const height = Math.max(SLOT_HEIGHT / 2, (timeToMinutes(shift.end) - timeToMinutes(shift.start)) / SLOT_MINUTES * SLOT_HEIGHT);
+            const breakMinutes = getShiftBreakMinutes(shift, state.breakPolicy);
             return `<div class="day-planner-shift${isDraft ? " day-planner-shift--draft" : ""}${isPending ? " day-planner-shift--pending" : ""}"
                 ${isDraft ? "data-draft-block" : ""} data-day-select-shift="${escapeHtml(shift.id)}"
                 style="top:${top}px;height:${height}px;left:calc(72px + (100% - 72px) * ${lane} / ${laneCount});width:calc((100% - 72px) / ${laneCount} - 6px)"
@@ -152,6 +154,7 @@ export function attachDayPlanningModal(
                 ${isDraft ? '<span class="day-planner-resize" data-resize="start" aria-hidden="true"></span>' : ""}
                 <strong>${escapeHtml(employee ? employeeFullName(employee) : shift.employeeId)}</strong>
                 <span class="day-planner-shift-time">${escapeHtml(shift.start)}–${escapeHtml(shift.end)}${isPending ? " · Unsaved" : ""}</span>
+                ${breakMinutes > 0 ? `<span class="day-planner-shift-break"><span aria-hidden="true">☕</span> Break: ${breakMinutes} min</span>` : ""}
                 ${isDraft ? '<span class="day-planner-resize day-planner-resize--end" data-resize="end" aria-hidden="true"></span>' : ""}
             </div>`;
         }).join("");
@@ -165,6 +168,7 @@ export function attachDayPlanningModal(
         const isExisting = dayShifts.some((shift) => shift.id === draft?.id);
         const issue = transitionError ?? draftError(draft);
         const employee = state.employees.find(({ id }) => id === draft?.employeeId);
+        const breakMinutes = getShiftBreakMinutes(draft, state.breakPolicy);
         return `<form class="day-planner-editor" id="day-planner-editor">
             <div class="day-planner-editor-heading"><strong>${escapeHtml(employee ? employeeFullName(employee) : draft.employeeId)}</strong>
                 <span>${isExisting ? drafts.has(draft.id) ? "Unsaved changes to existing shift" : "Editing existing shift" : "Unsaved shift draft"}</span></div>
@@ -176,6 +180,7 @@ export function attachDayPlanningModal(
                 </select></label>
                 <label>Start <input type="time" name="start" value="${escapeHtml(draft.start)}" min="${storeOpen}" max="${storeClose}" required></label>
                 <label>End <input type="time" name="end" value="${escapeHtml(draft.end)}" min="${storeOpen}" max="${storeClose}" required></label>
+                <label>Break <output class="day-planner-break-field">${breakMinutes} min</output></label>
             </div>
             <div class="day-planner-issues" role="status">${issue ? escapeHtml(issue) : "Available for these hours."}</div>
             <div class="day-planner-editor-actions">
@@ -356,6 +361,22 @@ export function attachDayPlanningModal(
     dialog.addEventListener("dragend", () => {
         selectedEmployeeId = activeDraft()?.employeeId ?? null;
         refresh();
+    });
+    dialog.addEventListener("input", (event) => {
+        const field = event.target as HTMLInputElement;
+        if ((field.name !== "start" && field.name !== "end") ||
+            !field.closest("#day-planner-editor")) return;
+        const draft = activeDraft();
+        const form = field.closest<HTMLFormElement>("#day-planner-editor");
+        const output = form?.querySelector<HTMLOutputElement>(".day-planner-break-field");
+        if (!draft || !form || !output) return;
+        const data = new FormData(form);
+        const candidate = {
+            ...draft,
+            start: String(data.get("start") ?? ""),
+            end: String(data.get("end") ?? ""),
+        };
+        output.textContent = `${getShiftBreakMinutes(candidate, state.breakPolicy)} min`;
     });
     dialog.addEventListener("change", (event) => {
         const field = event.target as HTMLInputElement | HTMLSelectElement;

@@ -31,7 +31,8 @@ begin
         threshold := ((rule->>'minimumShiftMinutes')::numeric)::integer;
         allocated_break := ((rule->>'breakMinutes')::numeric)::integer;
         if threshold < 1 or threshold > 480
-            or allocated_break < 0 or allocated_break >= threshold
+            or allocated_break not in (15, 30, 45, 60, 75, 90, 120)
+            or allocated_break >= threshold
             or threshold = any(thresholds) then
             return false;
         end if;

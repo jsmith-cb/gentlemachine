@@ -15,6 +15,7 @@ import { getCalendarWeekStartsForMonth, getWeekStartDate } from "../services/hou
 import { renderWeeklyWorkspace } from "./WeeklyWorkspace";
 import { renderEmployeeWeekDrawer } from "./EmployeeWeekDrawer";
 import { isSchedulePersistenceBlockingIssue } from "../services/validationService";
+import { getShiftBreakMinutes } from "../services/breakPolicyService";
 
 const DAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 
@@ -415,6 +416,7 @@ function renderShift(
         : "";
     const error=scheduleIssues.some(i=>i.severity==="error"&&i.date===shift.date&&i.employeeId===shift.employeeId);
     const contextSelected = selection?.type === "shift" && selection.id === shift.id;
+    const breakMinutes = getShiftBreakMinutes(shift, state.breakPolicy);
 
     return `<div class="calendar-shift-shell">
         <button
@@ -422,13 +424,11 @@ function renderShift(
             data-select-shift="${shift.id}"
             type="button"
         >
-            <strong>
-                ${employee ? employeeFullName(employee) : shift.employeeId}
-            </strong>
-
-            <span>
-                ${shift.start}–${shift.end}
+            <span class="calendar-shift-copy">
+                <strong>${employee ? employeeFullName(employee) : shift.employeeId}</strong>
+                <span>${shift.start}–${shift.end}</span>
             </span>
+            ${breakMinutes > 0 ? `<span class="calendar-shift-break" aria-label="Break: ${breakMinutes} minutes"><span aria-hidden="true">☕</span> ${breakMinutes}m</span>` : ""}
         </button>
         ${contextSelected ? `<div class="calendar-context-popover calendar-context-popover--shift">
             <span class="calendar-popover-label">${escapeHtml(employee ? employeeFullName(employee) : shift.employeeId)}</span>

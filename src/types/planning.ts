@@ -88,6 +88,7 @@ export interface PlannerState {
     /** Business scheduling boundaries measured in full scheduled minutes per worked employee-day. */
     minimumScheduledMinutesPerDay: number;
     maximumScheduledMinutesPerDay: number;
+    breakPolicy: BreakPolicy;
     employees: Employee[];
     shifts: Shift[];
     vacations: VacationPeriod[];

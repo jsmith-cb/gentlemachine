@@ -25,6 +25,7 @@ import {
     DEFAULT_MAXIMUM_SCHEDULED_MINUTES_PER_DAY,
     DEFAULT_MINIMUM_SCHEDULED_MINUTES_PER_DAY,
 } from "./schedulingPolicyService";
+import { DEFAULT_BREAK_POLICY } from "./breakPolicyService";
 import {
     getEmployeeScheduledMinutesForDate,
     getEffectiveMaximumScheduledMinutesPerDay,
@@ -492,6 +493,7 @@ function coverageGaps(
         softRules: DEFAULT_SOFT_RULE_SETTINGS,
         minimumScheduledMinutesPerDay,
         maximumScheduledMinutesPerDay,
+        breakPolicy: DEFAULT_BREAK_POLICY,
         employees,
         shifts,
         vacations,

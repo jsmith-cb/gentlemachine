@@ -4,7 +4,10 @@ import type {
     BreakPolicy,
     BreakPolicyRule,
     ContractualContributionMode,
+    Shift,
 } from "../types/planning";
+
+export const SUPPORTED_BREAK_DURATIONS_MINUTES = [15, 30, 45, 60, 75, 90, 120] as const;
 
 export const DEFAULT_BREAK_POLICY: BreakPolicy = {
     contractualContributionMode: "include-breaks",
@@ -35,7 +38,8 @@ export function isValidBreakPolicy(value: unknown): value is BreakPolicy {
         if (typeof threshold !== "number" || !Number.isInteger(threshold) || threshold < 1 ||
             threshold > MAXIMUM_STANDARD_SHIFT_MINUTES || thresholds.has(threshold)) return false;
         if (typeof breakMinutes !== "number" || !Number.isInteger(breakMinutes) ||
-            breakMinutes < 0 || breakMinutes >= threshold) return false;
+            !SUPPORTED_BREAK_DURATIONS_MINUTES.some((supported) => supported === breakMinutes) ||
+            breakMinutes >= threshold) return false;
         thresholds.add(threshold);
         return true;
     });
@@ -78,6 +82,27 @@ export function calculateShiftDurations(
             ? scheduledDurationMinutes
             : plannedWorkingMinutes,
     };
+}
+
+export function getShiftBreakMinutes(shift: Shift, policy: BreakPolicy): number {
+    const startMinutes = timeToMinutes(shift.start);
+    const endMinutes = timeToMinutes(shift.end);
+    const scheduledDurationMinutes = startMinutes === null || endMinutes === null
+        ? -1
+        : endMinutes - startMinutes;
+    if (scheduledDurationMinutes < 0 || scheduledDurationMinutes > MAXIMUM_STANDARD_SHIFT_MINUTES ||
+        !isValidBreakPolicy(policy)) return 0;
+    return calculateShiftDurations(scheduledDurationMinutes, policy).allocatedBreakMinutes;
+}
+
+function timeToMinutes(value: string): number | null {
+    const match = /^(\d{2}):(\d{2})$/.exec(value);
+    if (!match) return null;
+    const hours = Number(match[1]);
+    const minutes = Number(match[2]);
+    return hours >= 0 && hours <= 23 && minutes >= 0 && minutes <= 59
+        ? hours * 60 + minutes
+        : null;
 }
 
 function isContractualContributionMode(value: unknown): value is ContractualContributionMode {

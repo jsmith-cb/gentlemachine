@@ -15,7 +15,19 @@ describe("Planner calendar vacation markers", () => {
         const html = renderPlannerCalendar(state, null, []);
         expect(html).toContain("Employee A · Vacation");
         expect(html).toContain("10:30–15:30");
+        expect(html).toContain('aria-label="Break: 15 minutes"');
+        expect(html).toContain("15m");
         expect(state.shifts).toHaveLength(1);
+    });
+
+    it("hides the monthly break indicator when the calculated break is zero", () => {
+        const state = createInitialPlannerState([
+            { id: "short", employeeId: "a", date: "2026-09-29", start: "10:30", end: "12:30" },
+        ]);
+        state.selectedYear = 2026;
+        state.selectedMonth = 9;
+
+        expect(renderPlannerCalendar(state, null, [])).not.toContain("calendar-shift-break");
     });
 
     it("shows configured store hours and offers a modeless Planning assistant", () => {

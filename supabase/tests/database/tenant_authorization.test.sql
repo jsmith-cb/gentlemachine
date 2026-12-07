@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 
-select plan(109);
+select plan(113);
 
 select has_table('public', 'businesses', 'businesses exists');
 select has_table('public', 'business_memberships', 'business_memberships exists');
@@ -366,7 +366,9 @@ from (values
     ('{"contractualContributionMode":"include-breaks","rules":[{"minimumShiftMinutes":300,"breakMinutes":15.5}]}'::jsonb, 'break-policy CHECK rejects a fractional break duration'),
     ('{"contractualContributionMode":"include-breaks","rules":[{"minimumShiftMinutes":0,"breakMinutes":0}]}'::jsonb, 'break-policy CHECK rejects a threshold below range'),
     ('{"contractualContributionMode":"include-breaks","rules":[{"minimumShiftMinutes":481,"breakMinutes":15}]}'::jsonb, 'break-policy CHECK rejects a threshold above range'),
+    ('{"contractualContributionMode":"include-breaks","rules":[{"minimumShiftMinutes":300,"breakMinutes":0}]}'::jsonb, 'break-policy CHECK rejects a zero-minute break duration'),
     ('{"contractualContributionMode":"include-breaks","rules":[{"minimumShiftMinutes":300,"breakMinutes":-1}]}'::jsonb, 'break-policy CHECK rejects a negative break duration'),
+    ('{"contractualContributionMode":"include-breaks","rules":[{"minimumShiftMinutes":300,"breakMinutes":17}]}'::jsonb, 'break-policy CHECK rejects an unsupported break duration'),
     ('{"contractualContributionMode":"include-breaks","rules":[{"minimumShiftMinutes":300,"breakMinutes":300}]}'::jsonb, 'break-policy CHECK rejects a break equal to its threshold'),
     ('{"contractualContributionMode":"include-breaks","rules":[{"minimumShiftMinutes":300,"breakMinutes":301}]}'::jsonb, 'break-policy CHECK rejects a break greater than its threshold')
 ) as malformed(candidate, description);
@@ -378,7 +380,9 @@ select ok(
 from (values
     ('{"contractualContributionMode":"include-breaks","rules":[]}'::jsonb, 'break-policy CHECK accepts include-breaks mode and an empty collection'),
     ('{"contractualContributionMode":"exclude-breaks","rules":[]}'::jsonb, 'break-policy CHECK accepts exclude-breaks mode'),
-    ('{"contractualContributionMode":"include-breaks","rules":[{"minimumShiftMinutes":300,"breakMinutes":0}]}'::jsonb, 'break-policy CHECK accepts an explicit zero-minute break'),
+    ('{"contractualContributionMode":"include-breaks","rules":[{"minimumShiftMinutes":480,"breakMinutes":75}]}'::jsonb, 'break-policy CHECK accepts a supported 75-minute break'),
+    ('{"contractualContributionMode":"include-breaks","rules":[{"minimumShiftMinutes":480,"breakMinutes":90}]}'::jsonb, 'break-policy CHECK accepts a supported 90-minute break'),
+    ('{"contractualContributionMode":"include-breaks","rules":[{"minimumShiftMinutes":480,"breakMinutes":120}]}'::jsonb, 'break-policy CHECK accepts the largest supported break duration'),
     ('{"contractualContributionMode":"include-breaks","rules":[{"minimumShiftMinutes":480,"breakMinutes":60},{"minimumShiftMinutes":300,"breakMinutes":15}]}'::jsonb, 'break-policy CHECK accepts valid unordered rules'),
     ('{"contractualContributionMode":"include-breaks","rules":[{"minimumShiftMinutes":300.0,"breakMinutes":15.0}]}'::jsonb, 'break-policy CHECK accepts numerically integral JSON values'),
     ('{"contractualContributionMode":"include-breaks","rules":[{"minimumShiftMinutes":300,"breakMinutes":15},{"minimumShiftMinutes":360,"breakMinutes":30},{"minimumShiftMinutes":420,"breakMinutes":45},{"minimumShiftMinutes":480,"breakMinutes":60}]}'::jsonb, 'break-policy CHECK accepts the canonical default policy')

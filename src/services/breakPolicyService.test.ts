@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
     calculateShiftDurations,
     DEFAULT_BREAK_POLICY,
+    getShiftBreakMinutes,
     isValidBreakPolicy,
 } from "./breakPolicyService";
 
@@ -53,6 +54,12 @@ describe("break policy", () => {
             .contractualContributionMinutes).toBe(480);
     });
 
+    it("derives a shift break from the authoritative scheduled duration calculation", () => {
+        expect(getShiftBreakMinutes({
+            id: "shift", employeeId: "employee", date: "2026-12-01", start: "10:00", end: "18:00",
+        }, DEFAULT_BREAK_POLICY)).toBe(60);
+    });
+
     it("accepts an empty rule collection as zero inferred break allocation", () => {
         const policy = { contractualContributionMode: "exclude-breaks" as const, rules: [] };
         expect(isValidBreakPolicy(policy)).toBe(true);
@@ -63,6 +70,26 @@ describe("break policy", () => {
             contractualContributionMinutes: 480,
         });
     });
+
+    it.each([15, 30, 45, 60, 75, 90, 120])(
+        "accepts the supported %i-minute break duration",
+        (breakMinutes) => {
+            expect(isValidBreakPolicy({
+                contractualContributionMode: "include-breaks",
+                rules: [{ minimumShiftMinutes: 480, breakMinutes }],
+            })).toBe(true);
+        },
+    );
+
+    it.each([0, 5, 17, 105, 121])(
+        "rejects the unsupported %i-minute break duration",
+        (breakMinutes) => {
+            expect(isValidBreakPolicy({
+                contractualContributionMode: "include-breaks",
+                rules: [{ minimumShiftMinutes: 480, breakMinutes }],
+            })).toBe(false);
+        },
+    );
 
     it.each([
         null,

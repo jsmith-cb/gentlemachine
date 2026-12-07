@@ -179,6 +179,7 @@
 
 .day-planner-shift strong { font-size: .78rem; }
 .day-planner-shift-time { font-size: .72rem; }
+.day-planner-shift-break { overflow: hidden; color: var(--color-text-secondary); font-size: .68rem; text-overflow: ellipsis; white-space: nowrap; }
 
 .day-planner-shift--draft {
     z-index: 2;
@@ -255,13 +256,22 @@
 }
 
 .day-planner-time-fields input,
-.day-planner-time-fields select {
+.day-planner-time-fields select,
+.day-planner-break-field {
     min-height: 42px;
     padding: 0 10px;
     border: 1px solid var(--color-border-control);
     border-radius: 8px;
     color: var(--color-text);
     background: var(--color-surface);
+}
+
+.day-planner-break-field {
+    display: flex;
+    align-items: center;
+    min-width: 84px;
+    color: var(--color-text-secondary);
+    background: var(--color-surface-subtle);
 }
 
 .day-planner-issues { min-height: 1.5em; margin: 12px 0; color: var(--color-text-secondary); font-size: .8rem; }

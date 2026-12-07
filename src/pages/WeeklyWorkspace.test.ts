@@ -16,8 +16,9 @@ describe("Weekly workspace", () => {
         expect(html).toContain('data-open-week-day="2026-10-10"');
         expect(html).not.toContain('data-open-week-day="2026-10-11"');
         expect(html).toContain("Employee A");
-        expect(html).toContain("10:30–15:30");
-        expect(html).toContain("12:00–17:00");
+        expect(html).toContain("10:30\n15:30");
+        expect(html).toContain("12:00\n17:00");
+        expect(html).toContain("☕</span> 15 min");
         expect(html).toContain('class="weekly-mini-timeline"');
         expect(html).toContain('class="weekly-mini-shift"');
         expect(html).toContain('data-edit-week-shift="one"');

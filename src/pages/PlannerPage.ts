@@ -32,6 +32,7 @@ import type { CrewApplicationStore } from "../state/CrewApplicationStore";
 import { duplicateDayToDates,duplicateShiftToDate,duplicateWeekToWeek } from "../services/scheduleBuilderService";
 import { proposeEmployeeShiftForDay } from "../services/weeklyPlanningService";
 import { confirmDiscardUnsavedChanges, type PageChangeGuard } from "../components/UnsavedChanges";
+import { getShiftBreakMinutes } from "../services/breakPolicyService";
 
 const MONTH_NAMES = [
     "January",
@@ -49,6 +50,33 @@ const MONTH_NAMES = [
 ] as const;
 
 export type DraftGenerationOutcome = "blocked" | "no-result" | "generated";
+
+function updateWeeklyShiftBreakIndicator(
+    shiftBlock: HTMLElement,
+    shift: Shift,
+    state: PlannerState,
+): void {
+    const breakMinutes = getShiftBreakMinutes(shift, state.breakPolicy);
+    let indicator = shiftBlock.querySelector<HTMLElement>("[data-week-shift-break]");
+    if (breakMinutes === 0) {
+        indicator?.remove();
+        return;
+    }
+    if (!indicator) {
+        indicator = document.createElement("span");
+        indicator.className = "weekly-mini-shift-break";
+        indicator.dataset.weekShiftBreak = "";
+        const icon = document.createElement("span");
+        icon.ariaHidden = "true";
+        icon.textContent = "☕";
+        indicator.append(icon, document.createTextNode(" "));
+        shiftBlock.querySelector(":scope > div")?.append(indicator);
+    }
+    indicator.setAttribute("aria-label", `Break: ${breakMinutes} minutes`);
+    const textNode = [...indicator.childNodes].find((node) => node.nodeType === Node.TEXT_NODE);
+    if (textNode) textNode.textContent = ` ${breakMinutes} min`;
+    else indicator.append(document.createTextNode(` ${breakMinutes} min`));
+}
 
 export function planningWeekHasShifts(state: PlannerState, weekStart: string): boolean {
     const weekEnd = addDaysToDate(weekStart, 6);
@@ -189,6 +217,7 @@ export function renderPlannerPage(
         [...canonical.sicknesses],
         canonical.settings.minimumScheduledMinutesPerDay,
         canonical.settings.maximumScheduledMinutesPerDay,
+        canonical.settings.breakPolicy,
     );
 
     let editorMode:
@@ -219,13 +248,10 @@ export function renderPlannerPage(
     let weeklyDraggedEmployeeId: string | null = null;
     let weeklyDropFeedback: { date: string; message: string; severity: "error" | "success" } | null = null;
     let detachCalendarContextDismiss: (() => void) | null = null;
-    let detachWeeklyWorkspaceAlignment: (() => void) | null = null;
 
     function render(): void {
         detachCalendarContextDismiss?.();
         detachCalendarContextDismiss = null;
-        detachWeeklyWorkspaceAlignment?.();
-        detachWeeklyWorkspaceAlignment = null;
         const weekSummaries =
             getEmployeeWeekSummaries(
                 state,
@@ -539,18 +565,6 @@ export function renderPlannerPage(
         });
         const dialog = container.querySelector<HTMLDialogElement>("#weekly-workspace-dialog");
         if (!dialog || !selectedWeekStart) return;
-        const alignWorkspace = (): void => {
-            const calendar = container.querySelector<HTMLElement>(".calendar");
-            if (!calendar) return;
-            const bounds = calendar.getBoundingClientRect();
-            const left = Math.max(8, bounds.left - 12);
-            const right = Math.max(8, window.innerWidth - bounds.right - 12);
-            dialog.style.setProperty("--weekly-workspace-left", `${left}px`);
-            dialog.style.setProperty("--weekly-workspace-right", `${right}px`);
-        };
-        alignWorkspace();
-        window.addEventListener("resize", alignWorkspace);
-        detachWeeklyWorkspaceAlignment = () => window.removeEventListener("resize", alignWorkspace);
         dialog.showModal();
         dialog.querySelector<HTMLButtonElement>("[data-delete-week]")?.addEventListener("click", () => {
             if (!selectedWeekStart || weekHasWorkingChanges(confirmedShifts, state.shifts, selectedWeekStart)) return;
@@ -685,7 +699,8 @@ export function renderPlannerPage(
                         shiftBlock.style.top = `${(timeToMinutes(resizedShift.start) - opening) / duration * 100}%`;
                         shiftBlock.style.height = `${(timeToMinutes(resizedShift.end) - timeToMinutes(resizedShift.start)) / duration * 100}%`;
                         const label = shiftBlock.querySelector<HTMLElement>("[data-week-shift-time]");
-                        if (label) label.textContent = `${resizedShift.start}–${resizedShift.end} · Unsaved`;
+                        if (label) label.textContent = `${resizedShift.start}\n${resizedShift.end}\nUnsaved`;
+                        updateWeeklyShiftBreakIndicator(shiftBlock, resizedShift, state);
                     };
                     const finishResize = (finishEvent: PointerEvent): void => {
                         if (finishEvent.pointerId !== pointerId) return;
@@ -720,7 +735,7 @@ export function renderPlannerPage(
                     shiftBlock.style.top = `${top}%`;
                     shiftBlock.classList.add("weekly-mini-shift--moving");
                     const label = shiftBlock.querySelector<HTMLElement>("[data-week-shift-time]");
-                    if (label) label.textContent = `${movedShift.start}–${movedShift.end} · Unsaved`;
+                    if (label) label.textContent = `${movedShift.start}\n${movedShift.end}\nUnsaved`;
                 };
                 const finishMove = (finishEvent: PointerEvent): void => {
                     if (finishEvent.pointerId !== pointerId) return;
