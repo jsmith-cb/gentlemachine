@@ -31,6 +31,7 @@ import { renderEmployeeSchedulePage } from "./pages/EmployeeSchedulePage";
 import { SupabaseEmployeeTimeOffRequestRepository, SupabaseManagerTimeOffRequestRepository } from "./infrastructure/SupabaseTimeOffRequestRepository";
 import { SupabaseEmployeeSickReportRepository, SupabaseManagerSickReportRepository } from "./infrastructure/SupabaseSickReportRepository";
 import { shouldKeepMountedWorkspaceDuringAuthTransition } from "./auth/workspaceSession";
+import { buildAuthenticationRedirectUrl } from "./auth/authRedirectUrl";
 
 initializeTheme();
 
@@ -49,7 +50,7 @@ if (isEmployeePortalRoute(window.location.pathname)) {
 function startManagerApplication(applicationRoot: HTMLElement): void {
     try {
         const client = createSupabaseBrowserClient(readSupabaseBrowserConfig());
-        const redirectUrl = new URL(import.meta.env.BASE_URL, window.location.origin).toString();
+        const redirectUrl = authenticationRedirectUrl("manager");
         const callbackError = readAuthenticationCallbackError(window.location.href);
         clearAuthenticationCallbackError(window.location.href);
         const controller = new ManagerAuthController(
@@ -110,6 +111,7 @@ function startManagerApplication(applicationRoot: HTMLElement): void {
                             employeeAccessRepository: new SupabaseEmployeeAccessRepository(
                                 client,
                                 state.manager.businessId,
+                                authenticationRedirectUrl("employee"),
                             ),
                             timeOffRequestRepository: new SupabaseManagerTimeOffRequestRepository(
                                 client,
@@ -208,10 +210,14 @@ function startEmployeePortal(applicationRoot: HTMLElement): void {
 }
 
 function employeePortalUrl(): string {
-    return new URL(`${import.meta.env.BASE_URL}my-schedule`, window.location.origin).toString();
+    return authenticationRedirectUrl("employee");
+}
+
+function authenticationRedirectUrl(surface: "manager" | "employee"): string {
+    return buildAuthenticationRedirectUrl(window.location.origin, import.meta.env.BASE_URL, surface);
 }
 
 function isEmployeePortalRoute(pathname: string): boolean {
-    const expected = new URL(`${import.meta.env.BASE_URL}my-schedule`, window.location.origin).pathname;
+    const expected = new URL(employeePortalUrl()).pathname;
     return pathname.replace(/\/$/, "") === expected.replace(/\/$/, "");
 }

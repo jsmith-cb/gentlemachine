@@ -15,6 +15,7 @@ export class SupabaseEmployeeAccessRepository implements EmployeeAccessRepositor
     constructor(
         private readonly client: SupabaseClient,
         private readonly businessId: string,
+        private readonly employeePortalRedirectUrl: string,
     ) {}
 
     async list(): Promise<readonly EmployeeAccessRecord[]> {
@@ -31,7 +32,7 @@ export class SupabaseEmployeeAccessRepository implements EmployeeAccessRepositor
 
     async enable(employeeId: string): Promise<EnableEmployeeAccessResult> {
         const { data, error } = await this.client.functions.invoke("enable-employee-access", {
-            body: { employeeId },
+            body: { employeeId, redirectUrl: this.employeePortalRedirectUrl },
         });
         if (error) throw new Error(await functionErrorMessage(error));
         if (!data || data.status !== "enabled" || typeof data.invitationSent !== "boolean") {

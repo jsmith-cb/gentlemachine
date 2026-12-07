@@ -7,11 +7,10 @@ major_version = 15
 enabled = false
 
 [auth]
-site_url = "http://127.0.0.1:5173/pricepocket_crew/"
+site_url = "http://localhost:5173/pricepocket_crew/"
 additional_redirect_urls = [
-    "http://localhost:5173/pricepocket_crew/",
-    "http://127.0.0.1:5173/pricepocket_crew/my-schedule",
-    "http://localhost:5173/pricepocket_crew/my-schedule"
+    "http://localhost:*/pricepocket_crew/**",
+    "http://127.0.0.1:*/pricepocket_crew/**"
 ]
 
 [functions.enable-employee-access]

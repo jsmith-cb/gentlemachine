@@ -1,16 +1,18 @@
 # Employee Portal Local Setup and Verification
 
-## Required configuration
+## Redirect configuration
 
-The trusted access-provisioning function requires:
+Manager magic links, Employee magic links, and Employee invitations derive their destination from
+the browser's current origin and Crew's configured Vite base path. The trusted provisioning function
+independently permits HTTP loopback destinations on variable ports only when connected to local
+Supabase. Outside local Supabase, `EMPLOYEE_PORTAL_TRUSTED_REDIRECTS` must contain the exact HTTPS
+Employee portal destinations permitted by that deployment.
 
-```text
-EMPLOYEE_PORTAL_REDIRECT_URL=http://127.0.0.1:5173/pricepocket_crew/my-schedule
-```
+Local Supabase permits the tracked `localhost` and `127.0.0.1` development patterns in
+`supabase/config.toml`. Hosted environments must configure exact production Manager and Employee
+redirect URLs in Supabase Auth; do not use the local wildcard patterns in production.
 
-Copy `supabase/functions/.env.example` to the ignored
-`supabase/functions/.env.local`. Never commit service-role credentials or place them in Vite
-browser configuration.
+Never commit service-role credentials or place them in Vite browser configuration.
 
 For deployment, add the portal URL to Supabase Auth redirect URLs and configure the host to rewrite
 `/pricepocket_crew/my-schedule` to Vite's `index.html` while preserving the URL.

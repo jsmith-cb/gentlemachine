@@ -1,11 +1,15 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import {
+    InvalidEmployeePortalRedirectError,
+    validateEmployeePortalRedirect,
+} from "../_shared/employeePortalRedirect.ts";
 
 const corsHeaders = {
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
 };
 
-interface EnableRequest { employeeId?: unknown }
+interface EnableRequest { employeeId?: unknown; redirectUrl?: unknown }
 
 Deno.serve(async (request) => {
     if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
@@ -18,11 +22,15 @@ Deno.serve(async (request) => {
         const publishableKey = Deno.env.get("SUPABASE_ANON_KEY") ??
             requiredEnvironment("SUPABASE_PUBLISHABLE_KEY");
         const serviceRoleKey = requiredEnvironment("SUPABASE_SERVICE_ROLE_KEY");
-        const portalRedirectUrl = requiredEnvironment("EMPLOYEE_PORTAL_REDIRECT_URL");
         const input = await request.json() as EnableRequest;
         if (typeof input.employeeId !== "string" || !isUuid(input.employeeId)) {
             return response(400, { error: "A valid Employee identity is required." });
         }
+        const portalRedirectUrl = validateEmployeePortalRedirect(
+            input.redirectUrl,
+            supabaseUrl,
+            Deno.env.get("EMPLOYEE_PORTAL_TRUSTED_REDIRECTS"),
+        );
 
         const managerClient = createClient(supabaseUrl, publishableKey, {
             global: { headers: { Authorization: authorization } },
@@ -83,6 +91,9 @@ Deno.serve(async (request) => {
         }
         return response(200, { status: "enabled", invitationSent });
     } catch (error) {
+        if (error instanceof InvalidEmployeePortalRedirectError) {
+            return response(400, { error: error.message });
+        }
         const message = error instanceof Error ? error.message : "Employee access could not be enabled.";
         return response(500, { error: message });
     }
