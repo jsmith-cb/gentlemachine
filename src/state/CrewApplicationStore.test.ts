@@ -9,6 +9,13 @@ import { DEFAULT_SOFT_RULE_SETTINGS } from "../services/softRulesService";
 import { DEFAULT_STORE_HOURS } from "../services/storeHoursService";
 import { DEFAULT_BREAK_POLICY } from "../services/breakPolicyService";
 import { CrewApplicationStore } from "./CrewApplicationStore";
+import { createInitialPlannerState } from "./plannerState";
+import {
+    createWeekSaveTransaction,
+    generateDraftForEmptyPlanningWeek,
+    weekHasWorkingChanges,
+} from "../pages/PlannerPage";
+import { renderPlannerCalendar } from "../pages/PlannerCalendar";
 
 const WORKSPACE: CrewWorkspaceData = {
     workspace: { id: "business-1", name: "Test Business" },
@@ -54,7 +61,11 @@ class FakeRepository implements CrewRepository {
     }
     async replaceShifts(shifts: readonly Shift[]): Promise<void> {
         if (this.shiftFailure) throw this.shiftFailure;
+        if (new Set(shifts.map(({ id }) => id)).size !== shifts.length) {
+            throw new Error('duplicate key value violates unique constraint "shifts_pkey"');
+        }
         this.replacedShifts = structuredClone(shifts);
+        this.workspace = { ...this.workspace, shifts: structuredClone(shifts) };
     }
     async saveBusinessSettings(settings: CrewBusinessSettings): Promise<void> {
         this.savedSettings = structuredClone(settings);
@@ -163,6 +174,71 @@ describe("CrewApplicationStore", () => {
         }])).rejects.toThrow("atomic replacement failed");
 
         expect(store.getReadyData()).toEqual(before);
+    });
+
+    it("persists a generated week, clears its dirty state, and retains it after reload", async () => {
+        const repository = new FakeRepository();
+        const plannerState = createInitialPlannerState();
+        const employeeId = plannerState.employees[0]!.id;
+        const existingGeneratedShifts = Array.from({ length: 64 }, (_, index) => ({
+            id: `generated-shift-2026-11-${index + 1}`,
+            employeeId,
+            date: "2026-11-01",
+            start: "10:30",
+            end: "12:30",
+        }));
+        plannerState.shifts = existingGeneratedShifts;
+        repository.workspace = {
+            ...repository.workspace,
+            employees: structuredClone(plannerState.employees),
+            shifts: structuredClone(existingGeneratedShifts),
+        };
+        const store = new CrewApplicationStore(repository);
+        await store.load();
+        plannerState.selectedYear = 2026;
+        plannerState.selectedMonth = 11;
+
+        const generated = generateDraftForEmptyPlanningWeek(plannerState, "2026-11-02");
+        expect(generated.state.shifts.filter(({ date }) => date >= "2026-11-02")
+            .every(({ id }) => id.startsWith("generated-shift-2026-11-02-"))).toBe(true);
+        const transaction = createWeekSaveTransaction(
+            plannerState.shifts, generated.state.shifts, "2026-11-02",
+        );
+        await store.replaceShifts(transaction.shiftsToPersist);
+        const confirmed = store.getReadyData().shifts;
+
+        expect(weekHasWorkingChanges(confirmed, generated.state.shifts, "2026-11-02")).toBe(false);
+        expect(confirmed).toEqual(generated.state.shifts);
+
+        const reloadedStore = new CrewApplicationStore(repository);
+        await reloadedStore.load();
+        expect(reloadedStore.getReadyData().shifts).toEqual(generated.state.shifts);
+    });
+
+    it("retains a failed generated-week draft and renders the persistence failure", async () => {
+        const repository = new FakeRepository();
+        const store = new CrewApplicationStore(repository);
+        await store.load();
+        const plannerState = createInitialPlannerState();
+        plannerState.selectedYear = 2026;
+        plannerState.selectedMonth = 11;
+        const generated = generateDraftForEmptyPlanningWeek(plannerState, "2026-11-02");
+        const transaction = createWeekSaveTransaction(
+            plannerState.shifts, generated.state.shifts, "2026-11-02",
+        );
+        repository.shiftFailure = new Error("The generated week could not be saved.");
+
+        await expect(store.replaceShifts(transaction.shiftsToPersist))
+            .rejects.toThrow("The generated week could not be saved.");
+
+        const confirmed = store.getReadyData().shifts;
+        expect(confirmed).toEqual([]);
+        expect(weekHasWorkingChanges(confirmed, generated.state.shifts, "2026-11-02")).toBe(true);
+        const html = renderPlannerCalendar(
+            generated.state, null, [], false, [], null, null,
+            { dirty: true, hardErrorCount: 0, feedback: repository.shiftFailure.message },
+        );
+        expect(html).toContain("The generated week could not be saved.");
     });
 
     it("reconciles superseded vacations from canonical repository state", async () => {

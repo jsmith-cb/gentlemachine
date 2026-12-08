@@ -232,6 +232,7 @@ export function renderPlannerPage(
     let weeklyGenerationFeedback: { weekStart: string; message: string } | null = null;
     let workingScheduleFeedback: string | null = null;
     let workingScheduleFeedbackWeekStart: string | null = null;
+    let scheduleSaveInProgress = false;
     let confirmedShifts = [...state.shifts];
     let builderDirty = false;
     let calendarSelection: CalendarSelection = null;
@@ -439,6 +440,7 @@ export function renderPlannerPage(
             render();
         }));
         container.querySelectorAll<HTMLButtonElement>("[data-save-builder]").forEach((button) => button.addEventListener("click",async()=>{
+            if (scheduleSaveInProgress) return;
             const weekStart = selectedWeekStart;
             const weekSave = button.dataset.saveBuilder === "week" && weekStart
                 ? createWeekSaveTransaction(confirmedShifts, state.shifts, weekStart)
@@ -451,23 +453,48 @@ export function renderPlannerPage(
                 ? issuesToValidate.some((issue) =>
                     isSchedulePersistenceBlockingIssue(issue) && issueBelongsToWeek(issue, weekStart))
                 : issuesToValidate.some(isSchedulePersistenceBlockingIssue);
-            if(blocksSave)return;
-            await applicationStore.replaceShifts(shiftsToPersist);
-            confirmedShifts=[...shiftsToPersist];
-            builderDirty=weekSave?.hasRemainingChanges ?? false;
-            if (!weekStart || workingScheduleFeedbackWeekStart === weekStart) {
-                workingScheduleFeedback=null;
-                workingScheduleFeedbackWeekStart=null;
+            if(blocksSave){
+                const message = workingScheduleBlockedMessage(
+                    issuesToValidate.filter((issue) => isSchedulePersistenceBlockingIssue(issue) &&
+                        (!weekStart || issueBelongsToWeek(issue, weekStart))),
+                );
+                workingScheduleFeedback=message;
+                workingScheduleFeedbackWeekStart=weekStart;
+                if (weekStart) weeklyGenerationFeedback={weekStart,message};
+                render();
+                return;
             }
-            if (weekSave?.hasRemainingChanges && weekStart) {
-                weeklyGenerationFeedback = {
-                    weekStart,
-                    message: "Week saved. Other unsaved schedule changes remain.",
-                };
-            } else {
-                weeklyGenerationFeedback=null;
+            scheduleSaveInProgress=true;
+            button.disabled=true;
+            button.textContent="Saving…";
+            container.querySelector<HTMLButtonElement>("[data-close-weekly-workspace]")?.setAttribute("disabled", "");
+            try {
+                await applicationStore.replaceShifts(shiftsToPersist);
+                confirmedShifts=[...shiftsToPersist];
+                builderDirty=!shiftCollectionsMatch(state.shifts,confirmedShifts);
+                if (!weekStart || workingScheduleFeedbackWeekStart === weekStart) {
+                    workingScheduleFeedback=null;
+                    workingScheduleFeedbackWeekStart=null;
+                }
+                if (weekStart) {
+                    weeklyGenerationFeedback = {
+                        weekStart,
+                        message: builderDirty
+                            ? "Week saved. Other unsaved schedule changes remain."
+                            : "Week saved.",
+                    };
+                } else {
+                    weeklyGenerationFeedback=null;
+                }
+            } catch (error) {
+                const message=persistenceMessage(error,"The schedule could not be saved.");
+                workingScheduleFeedback=message;
+                workingScheduleFeedbackWeekStart=weekStart;
+                if (weekStart) weeklyGenerationFeedback={weekStart,message};
+            } finally {
+                scheduleSaveInProgress=false;
+                render();
             }
-            render();
         }));
     }
 
@@ -596,7 +623,12 @@ export function renderPlannerPage(
             }
             render();
         });
-        dialog.querySelector("[data-close-weekly-workspace]")?.addEventListener("click", () => dialog.close());
+        dialog.querySelector("[data-close-weekly-workspace]")?.addEventListener("click", () => {
+            if (!scheduleSaveInProgress) dialog.close();
+        });
+        dialog.addEventListener("cancel", (event) => {
+            if (scheduleSaveInProgress) event.preventDefault();
+        });
         dialog.addEventListener("close", () => {
             selectedWeekStart = null;
             editorMode = null;

@@ -112,7 +112,7 @@ describe("generateShifts", () => {
         });
     });
 
-    it("uses the shared weekend rule to protect an applicable weekend when coverage permits", () => {
+    it("reports the weekend preference when weekly contracted hours must override it", () => {
         const configured: StoreHours = {
             days: [
                 { dayOfWeek: 0, isOpen: true, openTime: "10:00", closeTime: "12:00" },
@@ -138,7 +138,7 @@ describe("generateShifts", () => {
         );
         state.selectedYear = 2026; state.selectedMonth = 3;
 
-        expect(evaluateSoftRules(state)).toEqual([]);
+        expect(evaluateSoftRules(state)).toHaveLength(2);
     });
 
     it("uses configured operating days and per-day hours", () => {
@@ -1128,5 +1128,214 @@ describe("generateShifts", () => {
         );
 
         expect(candidate).toBeNull();
+    });
+
+    describe("target-fulfillment outcomes", () => {
+        it("allows a protected weekend to yield to contractual fulfillment", () => {
+            const configured: StoreHours = {
+                days: [
+                    { dayOfWeek: 0, isOpen: false }, { dayOfWeek: 1, isOpen: false },
+                    { dayOfWeek: 2, isOpen: false }, { dayOfWeek: 3, isOpen: false },
+                    { dayOfWeek: 4, isOpen: false }, { dayOfWeek: 5, isOpen: false },
+                    { dayOfWeek: 6, isOpen: true, openTime: "10:00", closeTime: "12:00" },
+                ],
+            };
+            const protectedEmployee = makeEmployee({
+                id: "a-protected", employeeNumber: "a", weeklyTargetMinutes: 2 * 60,
+                maxDaysPerWeek: 1, availability: { days: [6] },
+            });
+            const coverageEmployee = makeEmployee({
+                id: "b-coverage", employeeNumber: "b", weeklyTargetMinutes: 10 * 60,
+                maxDaysPerWeek: 5, availability: { days: [6] },
+            });
+
+            const result = generateShifts(
+                [protectedEmployee, coverageEmployee], [], configured, 2026, 3, [],
+                { oneWeekendOffPerMonth: true },
+            );
+
+            expect(result.shifts).toContainEqual(expect.objectContaining({
+                employeeId: protectedEmployee.id, date: "2026-03-07",
+            }));
+        });
+
+        it("places residual target work on the least-loaded eligible date", () => {
+            const configured = storeHours("10:00", "12:00");
+            configured.days = configured.days.map((day) =>
+                day.dayOfWeek === 1 || day.dayOfWeek === 2
+                    ? day
+                    : { dayOfWeek: day.dayOfWeek, isOpen: false as const });
+            const employee = makeEmployee({
+                id: "target", employeeNumber: "target", weeklyTargetMinutes: 2 * 60,
+                maxDaysPerWeek: 1, availability: { days: [1, 2] },
+            });
+            const existing = [
+                { id: "mon-1", employeeId: "cover-1", date: "2026-03-02", start: "10:00", end: "12:00" },
+                { id: "mon-2", employeeId: "cover-2", date: "2026-03-02", start: "10:00", end: "12:00" },
+                { id: "tue-1", employeeId: "cover-1", date: "2026-03-03", start: "10:00", end: "12:00" },
+            ];
+
+            const result = generateShiftsForWeek(
+                [employee], [], configured, "2026-03-02", existing,
+            );
+
+            expect(result.shifts).toEqual([
+                expect.objectContaining({ employeeId: employee.id, date: "2026-03-03" }),
+            ]);
+        });
+
+        it("continues to a feasible ranked date when the first date cannot form a shift", () => {
+            const configured: StoreHours = {
+                days: [
+                    { dayOfWeek: 0, isOpen: false },
+                    { dayOfWeek: 1, isOpen: true, openTime: "10:00", closeTime: "11:00" },
+                    { dayOfWeek: 2, isOpen: true, openTime: "10:00", closeTime: "12:00" },
+                    { dayOfWeek: 3, isOpen: false }, { dayOfWeek: 4, isOpen: false },
+                    { dayOfWeek: 5, isOpen: false }, { dayOfWeek: 6, isOpen: false },
+                ],
+            };
+            const employee = makeEmployee({
+                weeklyTargetMinutes: 2 * 60, maxDaysPerWeek: 1, availability: { days: [1, 2] },
+            });
+            const existing = [
+                { id: "cover-mon", employeeId: "cover", date: "2026-03-02", start: "10:00", end: "11:00" },
+                { id: "cover-tue", employeeId: "cover", date: "2026-03-03", start: "10:00", end: "12:00" },
+            ];
+
+            const result = generateShiftsForWeek(
+                [employee], [], configured, "2026-03-02", existing,
+            );
+
+            expect(result.shifts).toEqual([
+                expect.objectContaining({ employeeId: employee.id, date: "2026-03-03" }),
+            ]);
+        });
+
+        it("excludes infeasible dates when sizing the shift on a feasible ranked date", () => {
+            const configured: StoreHours = {
+                days: [
+                    { dayOfWeek: 0, isOpen: false },
+                    { dayOfWeek: 1, isOpen: true, openTime: "10:00", closeTime: "11:00" },
+                    { dayOfWeek: 2, isOpen: true, openTime: "10:00", closeTime: "16:00" },
+                    { dayOfWeek: 3, isOpen: false }, { dayOfWeek: 4, isOpen: false },
+                    { dayOfWeek: 5, isOpen: false }, { dayOfWeek: 6, isOpen: false },
+                ],
+            };
+            const employee = makeEmployee({
+                weeklyTargetMinutes: 6 * 60, maxDaysPerWeek: 2, availability: { days: [1, 2] },
+            });
+            const existing = [
+                { id: "cover-mon", employeeId: "cover", date: "2026-03-02", start: "10:00", end: "11:00" },
+                { id: "cover-tue", employeeId: "cover", date: "2026-03-03", start: "10:00", end: "16:00" },
+            ];
+
+            const result = generateShiftsForWeek(
+                [employee], [], configured, "2026-03-02", existing,
+            );
+
+            expect(result.shifts).toEqual([expect.objectContaining({
+                employeeId: employee.id,
+                date: "2026-03-03",
+                start: "10:00",
+                end: "16:00",
+            })]);
+        });
+
+        it("uses a feasible protected date when the ranked non-protected date is infeasible", () => {
+            const configured: StoreHours = {
+                days: [
+                    { dayOfWeek: 0, isOpen: false },
+                    { dayOfWeek: 1, isOpen: true, openTime: "10:00", closeTime: "11:00" },
+                    { dayOfWeek: 2, isOpen: false }, { dayOfWeek: 3, isOpen: false },
+                    { dayOfWeek: 4, isOpen: false }, { dayOfWeek: 5, isOpen: false },
+                    { dayOfWeek: 6, isOpen: true, openTime: "10:00", closeTime: "12:00" },
+                ],
+            };
+            const employee = makeEmployee({
+                weeklyTargetMinutes: 2 * 60, maxDaysPerWeek: 1, availability: { days: [1, 6] },
+            });
+            const existing = [
+                { id: "cover-mon", employeeId: "cover", date: "2026-03-02", start: "10:00", end: "11:00" },
+                { id: "cover-sat", employeeId: "cover", date: "2026-03-07", start: "10:00", end: "12:00" },
+            ];
+
+            const result = generateShiftsForWeek(
+                [employee], [], configured, "2026-03-02", existing,
+                { oneWeekendOffPerMonth: true },
+            );
+
+            expect(result.shifts).toEqual([
+                expect.objectContaining({ employeeId: employee.id, date: "2026-03-07" }),
+            ]);
+        });
+
+        it.each([
+            ["include-breaks", 10 * 60, 5 * 60],
+            ["exclude-breaks", 9 * 60 + 30, 4 * 60 + 45],
+        ] as const)(
+            "preserves a partially planned week in %s mode",
+            (contractualContributionMode, targetMinutes, expectedContribution) => {
+                const configured = storeHours("10:00", "15:00");
+                configured.days = configured.days.map((day) =>
+                    day.dayOfWeek === 1 || day.dayOfWeek === 2
+                        ? day
+                        : { dayOfWeek: day.dayOfWeek, isOpen: false as const });
+                const employee = makeEmployee({
+                    weeklyTargetMinutes: targetMinutes, maxDaysPerWeek: 2,
+                    availability: { days: [1, 2] },
+                });
+                const existing = [{
+                    id: "manual", employeeId: employee.id, date: "2026-03-02",
+                    start: "10:00", end: "15:00",
+                }];
+                const original = JSON.stringify(existing);
+                const breakPolicy = {
+                    contractualContributionMode,
+                    rules: [{ minimumShiftMinutes: 300, breakMinutes: 15 }],
+                };
+
+                const result = generateShiftsForWeek(
+                    [employee], [], configured, "2026-03-02", existing,
+                    undefined, [], 2 * 60, 8 * 60, breakPolicy,
+                );
+
+                expect(JSON.stringify(existing)).toBe(original);
+                expect(result.shifts).toEqual([
+                    expect.objectContaining({ employeeId: employee.id, date: "2026-03-03" }),
+                ]);
+                expect(getEmployeeContractualContributionMinutes(
+                    employee.id, result.shifts, breakPolicy,
+                )).toBe(expectedContribution);
+            },
+        );
+
+        it("documents the greedy future-day scarcity limitation without backtracking", () => {
+            const configured = storeHours("10:00", "14:00");
+            configured.days = configured.days.map((day) =>
+                day.dayOfWeek === 1 || day.dayOfWeek === 2
+                    ? day
+                    : { dayOfWeek: day.dayOfWeek, isOpen: false as const });
+            const early = makeEmployee({
+                id: "early", employeeNumber: "early", weeklyTargetMinutes: 2 * 60,
+                maxDaysPerWeek: 1,
+                availability: { days: [1, 2], earliestStart: "10:00", latestEnd: "12:00" },
+            });
+            const late = makeEmployee({
+                id: "late", employeeNumber: "late", weeklyTargetMinutes: 2 * 60,
+                maxDaysPerWeek: 1,
+                availability: { days: [1, 2], earliestStart: "12:00", latestEnd: "14:00" },
+            });
+            const mondayOnly = makeEmployee({
+                id: "monday", employeeNumber: "monday", weeklyTargetMinutes: 4 * 60,
+                maxDaysPerWeek: 1, availability: { days: [1] },
+            });
+
+            const result = generateShiftsForWeek(
+                [mondayOnly, early, late], [], configured, "2026-03-02", [],
+            );
+
+            expect(result.shifts.filter(({ date }) => date === "2026-03-02")).toHaveLength(3);
+            expect(result.shifts.filter(({ date }) => date === "2026-03-03")).toEqual([]);
+        });
     });
 });

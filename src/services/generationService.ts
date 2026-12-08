@@ -639,6 +639,7 @@ function fulfillWeeklyTargets(
     minimumScheduledMinutesPerDay: number,
     maximumScheduledMinutesPerDay: number,
     breakPolicy: BreakPolicy,
+    nextGeneratedShiftId: (date: string) => string,
 ): void {
     const ordered = [...active].sort((left, right) => {
         const flexibility = FLEXIBILITY_RANK[classifyGenerationFlexibility(left, storeHours)] -
@@ -685,31 +686,74 @@ function fulfillWeeklyTargets(
             const availableDates = dates.filter((date) =>
                 employee.availability.days.includes(getDayOfWeek(date)) &&
                 !overlapsVacation(vacations, employee.id, date, date) &&
-                !protectedDates.get(employee.id)?.has(date) &&
                 !allShifts.some((shift) => shift.employeeId === employee.id && shift.date === date),
-            );
-            const date = availableDates[0];
-            if (!date) break;
-            const operating = getOperatingHoursForDate(storeHours, date);
-            if (!operating) break;
-            const candidate = bestShiftForEmployee(
-                employee,
-                date,
-                storeHours,
-                [{ start: operating.open, end: operating.close }],
-                remaining,
-                Math.min(availableDates.length, employee.maxDaysPerWeek - daysWorked),
-                minimumScheduledMinutesPerDay,
-                getEffectiveMaximumScheduledMinutesPerDay(employee, maximumScheduledMinutesPerDay),
-                breakPolicy,
-                remainingEmployeeScheduledMinutesForDate(
-                    employee, allShifts, date, maximumScheduledMinutesPerDay,
-                ),
-            );
-            if (!candidate) break;
-            generated.push({ ...candidate.shift, id: nextShiftId(
-                Number(date.slice(0, 4)), Number(date.slice(5, 7)),
-            ) });
+            ).sort((left, right) => {
+                const protectedForEmployee = protectedDates.get(employee.id);
+                const protectedDifference = Number(protectedForEmployee?.has(left) ?? false) -
+                    Number(protectedForEmployee?.has(right) ?? false);
+                if (protectedDifference !== 0) return protectedDifference;
+
+                const contributionForDate = (date: string) => allShifts
+                    .filter((shift) => shift.date === date)
+                    .reduce((total, shift) =>
+                        total + getShiftContractualContributionMinutes(shift, breakPolicy), 0);
+                const contributionDifference = contributionForDate(left) - contributionForDate(right);
+                if (contributionDifference !== 0) return contributionDifference;
+
+                const preferredFit = (date: string) => {
+                    const legal = legalWindow(employee, storeHours, date);
+                    if (!legal) return 0;
+                    const preferred = preferredWindow(employee, getDayOfWeek(date), legal);
+                    return preferred
+                        ? timeToMinutes(preferred.end) - timeToMinutes(preferred.start)
+                        : 0;
+                };
+                return preferredFit(right) - preferredFit(left) || left.localeCompare(right);
+            });
+            const feasibleDates = availableDates.filter((date) => {
+                const operating = getOperatingHoursForDate(storeHours, date);
+                if (!operating) return false;
+                return bestShiftForEmployee(
+                    employee,
+                    date,
+                    storeHours,
+                    [{ start: operating.open, end: operating.close }],
+                    remaining,
+                    1,
+                    minimumScheduledMinutesPerDay,
+                    getEffectiveMaximumScheduledMinutesPerDay(employee, maximumScheduledMinutesPerDay),
+                    breakPolicy,
+                    remainingEmployeeScheduledMinutesForDate(
+                        employee, allShifts, date, maximumScheduledMinutesPerDay,
+                    ),
+                ) !== null;
+            });
+            let selectedCandidate: ShiftCandidate | null = null;
+            let selectedDate: string | null = null;
+            for (const date of feasibleDates) {
+                const operating = getOperatingHoursForDate(storeHours, date);
+                if (!operating) continue;
+                const candidate = bestShiftForEmployee(
+                    employee,
+                    date,
+                    storeHours,
+                    [{ start: operating.open, end: operating.close }],
+                    remaining,
+                    Math.min(feasibleDates.length, employee.maxDaysPerWeek - daysWorked),
+                    minimumScheduledMinutesPerDay,
+                    getEffectiveMaximumScheduledMinutesPerDay(employee, maximumScheduledMinutesPerDay),
+                    breakPolicy,
+                    remainingEmployeeScheduledMinutesForDate(
+                        employee, allShifts, date, maximumScheduledMinutesPerDay,
+                    ),
+                );
+                if (!candidate) continue;
+                selectedCandidate = candidate;
+                selectedDate = date;
+                break;
+            }
+            if (!selectedCandidate || !selectedDate) break;
+            generated.push({ ...selectedCandidate.shift, id: nextGeneratedShiftId(selectedDate) });
         }
     }
 }
@@ -858,6 +902,7 @@ export function generateShifts(
             minimumScheduledMinutesPerDay,
             maximumScheduledMinutesPerDay,
             breakPolicy,
+            (date) => nextShiftId(Number(date.slice(0, 4)), Number(date.slice(5, 7))),
         );
     }
 
@@ -972,6 +1017,7 @@ export function generateShiftsForWeek(
         minimumScheduledMinutesPerDay,
         maximumScheduledMinutesPerDay,
         breakPolicy,
+        () => nextWeeklyShiftId(weekStart),
     );
     return { shifts: generated };
 }

@@ -35,6 +35,8 @@ Recommendations remain bounded by the Employee's remaining vacation-adjusted con
 
 Generate Planner consumes the business minimum and the Employee's effective daily maximum as scheduled-duration boundaries. New generated worked days must meet the business minimum. Existing generated shifts may be extended in normal 30-minute increments while remaining within availability, the effective daily maximum, and contractual target. Target progress and before/after extension contribution use the active break policy. This accounting integration does not recalibrate the generator's broader strategy.
 
+After constructing baseline coverage, contractual target fulfillment extends existing generated shifts before creating another worked day. New target-fulfillment shifts prefer non-protected weekend dates, then the eligible dates with the lowest existing contractual contribution, the strongest preferred-hours fit, and finally chronological order. A protected weekend remains a soft preference: contractual fulfillment may use it when the target cannot otherwise be satisfied in that scheduling week.
+
 ## Historical schedules
 
 Editable current and future schedules are validated against the business policy currently saved in Settings. Changing that policy does not modify, delete, or newly invalidate historical shifts.

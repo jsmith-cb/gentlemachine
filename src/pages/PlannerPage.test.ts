@@ -10,6 +10,7 @@ import {
     weekHasWorkingChanges,
 } from "./PlannerPage";
 import { renderWeeklyWorkspace } from "./WeeklyWorkspace";
+import { isSchedulePersistenceBlockingIssue, validatePlannerState } from "../services/validationService";
 
 describe("Planner weekly generation integration", () => {
     function overtimeState() {
@@ -226,8 +227,26 @@ describe("Planner weekly generation integration", () => {
         expect(result.state.shifts.filter(({ id }) => id !== "prior").every(({ date }) =>
             date >= "2026-11-02" && date <= "2026-11-08",
         )).toBe(true);
+        const generated = result.state.shifts.filter(({ id }) => id !== "prior");
+        expect(generated.every(({ id }) => id.startsWith("generated-shift-2026-11-02-"))).toBe(true);
+        expect(new Set(result.state.shifts.map(({ id }) => id)).size).toBe(result.state.shifts.length);
         expect(planningWeekHasShifts(result.state, "2026-11-02")).toBe(true);
         expect(JSON.stringify(result.state.employees)).toBe(employeesBefore);
+    });
+
+    it("produces a generated weekly draft that can pass the week persistence boundary", () => {
+        const state = createInitialPlannerState();
+        state.selectedYear = 2026;
+        state.selectedMonth = 11;
+
+        const result = generateDraftForEmptyPlanningWeek(state, "2026-11-02");
+        const transaction = createWeekSaveTransaction(state.shifts, result.state.shifts, "2026-11-02");
+        const blockingIssues = validatePlannerState({ ...result.state, shifts: transaction.shiftsToPersist })
+            .filter(isSchedulePersistenceBlockingIssue);
+
+        expect(result.outcome).toBe("generated");
+        expect(blockingIssues).toEqual([]);
+        expect(transaction.hasRemainingChanges).toBe(false);
     });
 
     it("does not replace or modify a week that already contains a shift", () => {
