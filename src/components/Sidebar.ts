@@ -49,14 +49,29 @@ export function createSidebar(options: SidebarOptions): SidebarElements {
             </span>
         </div>
 
-        <nav class="sidebar-nav" aria-label="Pages">
+        <div class="sidebar-primary">
             <button
                 class="sidebar-button active"
+                id="sidebar-home-button"
+                type="button"
+                aria-current="page"
+            >
+                Home
+            </button>
+        </div>
+
+        <nav class="sidebar-nav" aria-label="Pages">
+            <div class="sidebar-divider" aria-hidden="true"></div>
+
+            <button
+                class="sidebar-button"
                 id="sidebar-schedule-button"
                 type="button"
             >
                 Schedule
             </button>
+
+            <div class="sidebar-divider" aria-hidden="true"></div>
 
             <button
                 class="sidebar-button"
@@ -80,6 +95,17 @@ export function createSidebar(options: SidebarOptions): SidebarElements {
                 type="button"
             >
                 Settings
+            </button>
+
+            <div class="sidebar-divider" aria-hidden="true"></div>
+
+            <button
+                class="sidebar-button sidebar-button--unavailable"
+                type="button"
+                disabled
+                title="Help is not available in Crew yet"
+            >
+                Help
             </button>
         </nav>
 
@@ -169,6 +195,12 @@ export function bindSidebar({
         }
     };
 
+    const focusableNavigation = (): HTMLElement[] => Array.from(
+        sidebar.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), select:not([disabled]), [href], [tabindex]:not([tabindex="-1"])',
+        ),
+    ).filter(element => element.offsetParent !== null);
+
     const close = (restoreFocus = false): void => {
         setOpen(false, restoreFocus);
     };
@@ -179,6 +211,21 @@ export function bindSidebar({
     closeButton.addEventListener("click", () => close(true));
     overlay.addEventListener("click", () => close(true));
     document.addEventListener("keydown", (event) => {
+        if (event.key === "Tab" && sidebar.classList.contains("open")) {
+            const focusable = focusableNavigation();
+            const first = focusable[0];
+            const last = focusable.at(-1);
+
+            if (!first || !last) return;
+            if (event.shiftKey && document.activeElement === first) {
+                event.preventDefault();
+                last.focus();
+            } else if (!event.shiftKey && document.activeElement === last) {
+                event.preventDefault();
+                first.focus();
+            }
+            return;
+        }
         if (event.key === "Escape" && sidebar.classList.contains("open")) {
             event.preventDefault();
             close(true);

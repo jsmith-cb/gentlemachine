@@ -1,5 +1,6 @@
 import "./styles/planner.css";
 import "./styles/sidebar.css";
+import "./styles/home.css";
 import "./styles/employee-planning.css";
 import "./styles/day-planning.css";
 import "./styles/schedule.css";

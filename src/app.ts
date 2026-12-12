@@ -15,6 +15,11 @@ import {
 } from "./pages/SettingsPage";
 
 import {
+    renderHomePage,
+    type HomeDestination,
+} from "./pages/HomePage";
+
+import {
     bindSidebar,
     createSidebar,
 } from "./components/Sidebar";
@@ -36,18 +41,18 @@ export interface AppOptions {
     readonly sickReportRepository: ManagerSickReportRepository;
 }
 
-type ManagerPage = "schedule" | "planner" | "team" | "settings";
+type ManagerPage = "home" | "schedule" | "planner" | "team" | "settings";
 
 const ACTIVE_MANAGER_PAGE_KEY = "pp-crew:active-manager-page";
 
 function readActiveManagerPage(): ManagerPage {
     try {
         const page = window.sessionStorage.getItem(ACTIVE_MANAGER_PAGE_KEY);
-        if (page === "planner" || page === "team" || page === "settings" || page === "schedule") return page;
+        if (page === "home" || page === "planner" || page === "team" || page === "settings" || page === "schedule") return page;
     } catch {
-        // Session storage is a convenience only; Schedule remains the safe default.
+        // Session storage is a convenience only; Home remains the safe default.
     }
-    return "schedule";
+    return "home";
 }
 
 function rememberActiveManagerPage(page: ManagerPage): void {
@@ -85,7 +90,9 @@ export function renderApp(
                 aria-controls="app-sidebar"
                 aria-expanded="false"
             >
-                ☰
+                <span aria-hidden="true"></span>
+                <span aria-hidden="true"></span>
+                <span aria-hidden="true"></span>
             </button>
 
             <img
@@ -138,6 +145,7 @@ export function renderApp(
         options.employeeAccessRepository,
         options.timeOffRequestRepository,
         options.sickReportRepository,
+        options.manager.businessName,
         readActiveManagerPage(),
     );
 }
@@ -150,9 +158,13 @@ function attachNavigationListeners(
     employeeAccessRepository: EmployeeAccessRepository,
     timeOffRequestRepository: ManagerTimeOffRequestRepository,
     sickReportRepository: ManagerSickReportRepository,
+    businessName: string,
     initialPage: ManagerPage,
 ): void {
     let activeChangeGuard: PageChangeGuard | null = null;
+    const sidebarHomeButton = sidebar.querySelector<HTMLButtonElement>(
+        "#sidebar-home-button",
+    );
     const sidebarPlannerButton = sidebar.querySelector<HTMLButtonElement>(
         "#sidebar-planner-button",
     );
@@ -170,6 +182,7 @@ function attachNavigationListeners(
     );
 
     if (
+        !sidebarHomeButton ||
         !sidebarScheduleButton ||
         !sidebarPlannerButton ||
         !sidebarEmployeePlanningButton ||
@@ -180,14 +193,38 @@ function attachNavigationListeners(
 
     const setActive = (active: HTMLButtonElement): void => {
         for (const button of [
+            sidebarHomeButton,
             sidebarScheduleButton,
             sidebarPlannerButton,
             sidebarEmployeePlanningButton,
             sidebarSettingsButton,
         ]) {
             button.classList.toggle("active", button === active);
+            if (button === active) {
+                button.setAttribute("aria-current", "page");
+            } else {
+                button.removeAttribute("aria-current");
+            }
         }
     };
+
+    const navigateFromHome = (destination: HomeDestination): void => {
+        const target = {
+            schedule: sidebarScheduleButton,
+            planner: sidebarPlannerButton,
+            team: sidebarEmployeePlanningButton,
+            settings: sidebarSettingsButton,
+        }[destination];
+        target.click();
+    };
+
+    sidebarHomeButton.addEventListener(
+        "click",
+        () => void navigate("home", sidebarHomeButton, () => renderHomePage(pageContent, {
+            businessName,
+            onNavigate: navigateFromHome,
+        })),
+    );
 
     const navigate = async (
         page: ManagerPage,
@@ -237,6 +274,13 @@ function attachNavigationListeners(
         button: HTMLButtonElement;
         render: () => PageChangeGuard | void;
     }> = {
+        home: {
+            button: sidebarHomeButton,
+            render: () => renderHomePage(pageContent, {
+                businessName,
+                onNavigate: navigateFromHome,
+            }),
+        },
         schedule: {
             button: sidebarScheduleButton,
             render: () => renderSchedulePage(pageContent, store),

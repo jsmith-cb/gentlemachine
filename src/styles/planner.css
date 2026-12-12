@@ -186,9 +186,39 @@ button {
     background: var(--color-surface);
     border: 1px solid var(--color-border);
     border-radius: 10px;
-    font-size: 1.25rem;
     font-weight: 600;
     cursor: pointer;
+}
+
+.hamburger-button span {
+    display: block;
+    width: 22px;
+    height: 2px;
+    border-radius: 999px;
+    background: currentColor;
+    transition: transform .18s ease, opacity .18s ease;
+}
+
+.hamburger-button {
+    flex-direction: column;
+    gap: 5px;
+}
+
+.hamburger-button[aria-expanded="true"] span:first-child {
+    transform: translateY(7px) rotate(45deg);
+}
+
+.hamburger-button[aria-expanded="true"] span:nth-child(2) {
+    opacity: 0;
+}
+
+.hamburger-button[aria-expanded="true"] span:last-child {
+    transform: translateY(-7px) rotate(-45deg);
+}
+
+.hamburger-button:focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: -2px;
 }
 
 .app-header-logo {
@@ -265,6 +295,12 @@ button {
         grid-column: 1;
         grid-row: 1;
         padding: 16px clamp(16px, 3vw, 32px) 32px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .hamburger-button span {
+        transition: none;
     }
 }
 

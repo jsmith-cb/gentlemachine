@@ -178,8 +178,7 @@
 .sidebar-nav {
     display: flex;
     flex-direction: column;
-
-    gap: 8px;
+    gap: 0;
     margin-bottom: 24px;
 }
 
@@ -187,12 +186,15 @@
     margin-bottom: .1rem;
 }
 
+.sidebar-primary .sidebar-button {
+    margin-bottom: 0;
+}
+
 .sidebar-divider {
     height: 2px;
     margin: 0.9rem 0;
     background: var(--color-sidebar-muted);
     opacity: 0.2;
-	    margin-bottom: 1px;
 }
 
 .sidebar-button {
@@ -200,7 +202,7 @@
 
     width: 100%;
 
-    padding: 12px 16px;
+    padding: 18px 20px;
 
     border: none;
     border-radius: 12px;
@@ -209,14 +211,23 @@
 
     color: var(--color-sidebar-text);
 
-    font-size: .9rem;
-    font-weight: 700;
+    font-size: 1.12rem;
+    font-weight: 600;
 
     text-align: left;
 
     transition:
         background .18s ease,
         color .18s ease;
+}
+
+.sidebar-button--unavailable {
+    cursor: not-allowed;
+}
+
+.sidebar-button--unavailable:disabled {
+    color: var(--color-sidebar-muted);
+    opacity: .7;
 }
 
 .sidebar-button:hover {
@@ -231,6 +242,11 @@
     color: var(--color-text-inverse);
 
     font-weight: 700;
+}
+
+.sidebar-button:focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: -2px;
 }
 
 .sidebar-button.active::before {
@@ -248,6 +264,7 @@
 
     background: var(--color-primary);
 }
+
 
 /* ---------------------------------
    Footer
