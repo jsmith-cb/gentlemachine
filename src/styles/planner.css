@@ -887,10 +887,9 @@ button {
 
 .weekly-workspace-dialog {
     position: fixed;
-    inset: 16px auto;
-    left: 50%;
-    width: min(1500px, calc(100vw - 32px));
-    max-width: 1500px;
+    inset: 16px 20px;
+    width: auto;
+    max-width: none;
     height: min(820px, calc(100dvh - 32px));
     max-height: none;
     margin: auto 0;
@@ -901,16 +900,8 @@ button {
     border: 1px solid var(--color-border-strong);
     border-radius: 18px;
     box-shadow: var(--shadow-elevated);
-    transform: translateX(-50%);
 }
 .weekly-workspace-dialog[open] { display: flex; flex-direction: column; }
-
-@media (min-width: 1291px) {
-    .weekly-workspace-dialog {
-        left: calc(272px + ((100vw - 272px) / 2));
-        width: min(1500px, calc(100vw - 304px));
-    }
-}
 
 .weekly-workspace-header-actions {
     display: flex;
@@ -970,15 +961,15 @@ button {
 
 .weekly-workspace-main {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 245px;
+    grid-template-columns: minmax(0, 1fr) 230px;
     min-height: 480px;
     border-bottom: 1px solid var(--color-border-subtle);
 }
 
 .weekly-workspace-days {
     display: grid;
-    grid-template-columns: repeat(var(--weekly-columns, 6), minmax(120px, 1fr));
-    min-width: calc(var(--weekly-columns, 6) * 120px);
+    grid-template-columns: repeat(var(--weekly-columns, 6), minmax(200px, 1fr));
+    min-width: calc(var(--weekly-columns, 6) * 200px);
     min-height: 100%;
     background: var(--color-border-subtle);
     gap: 1px;
@@ -1091,12 +1082,15 @@ button {
 .weekly-roster-heading h3 { margin: 3px 0 12px; font-size: 1rem; }
 .weekly-roster-search input { width: 100%; min-height: 38px; padding: 7px 9px; color: var(--color-text); background: var(--color-surface); border: 1px solid var(--color-border-control); border-radius: 9px; font: inherit; }
 .weekly-roster-list { display: grid; gap: 6px; margin-top: 10px; overflow: auto; }
-.weekly-roster-person { display: grid; gap: 2px; width: 100%; padding: 9px 10px; color: var(--color-text); background: var(--color-surface); border: 1px solid var(--color-border-subtle); border-radius: 9px; text-align: left; cursor: grab; }
+.weekly-roster-person { display: grid; gap: 7px; width: 100%; padding: 10px 11px; color: var(--color-text); background: var(--color-surface); border: 1px solid var(--color-border-subtle); border-radius: 10px; text-align: left; cursor: grab; transition: background 140ms ease, border-color 140ms ease, transform 140ms ease; }
+.weekly-roster-person:hover { background: var(--color-surface-hover); border-color: var(--color-border-control); transform: translateY(-1px); }
 .weekly-roster-person:active { cursor: grabbing; }
 .weekly-roster-person--selected { border-color: var(--color-primary); background: var(--color-primary-soft); box-shadow: 0 0 0 1px var(--color-primary-border); }
+.weekly-roster-person-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
 .weekly-roster-person strong { overflow: hidden; font-size: .78rem; text-overflow: ellipsis; white-space: nowrap; }
 .weekly-roster-person span { color: var(--color-text-muted); font-size: .68rem; }
 .weekly-roster-person small { color: var(--color-text-faint); font-size: .62rem; line-height: 1.35; }
+.weekly-roster-person .weekly-roster-suggestion { color: var(--color-text-secondary); font-weight: 650; }
 .weekly-roster-person .weekly-roster-balance { color: var(--color-text-secondary); font-weight: 700; }
 .weekly-roster-person .weekly-roster-balance--remaining { color: var(--color-warning); }
 .weekly-roster-person .weekly-roster-balance--over { color: #c65f2d; }

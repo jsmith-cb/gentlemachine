@@ -32,6 +32,9 @@ describe("Weekly workspace", () => {
         expect(html).toContain('data-delete-shift="one"');
         expect(html).toContain('data-delete-shift="two"');
         expect(html).toContain('data-drag-employee="a"');
+        expect(html).toContain("Remaining:");
+        expect(html).not.toContain("new days planned");
+        expect(html).not.toContain("Current days");
         expect(html).toContain('data-week-drop-date="2026-10-05"');
         expect(html).toContain("Store hours 10:30 to 20:30");
         expect(html).toContain("Uncovered 15:30 to 20:30");
@@ -187,9 +190,10 @@ describe("Weekly workspace", () => {
 
         const html = renderWeeklyWorkspace(state, "2026-11-02");
 
-        expect(html).toContain("20:00 contractual remaining");
-        expect(html).toContain("3 new days planned · Next scheduled 6:30");
-        expect(html).toContain("Current days 0:00 · New days 40:00");
+        expect(html).toContain("20:00 remaining");
+        expect(html).toContain("Remaining: 3d / 20hrs");
+        expect(html).not.toContain("new days planned");
+        expect(html).not.toContain("Current days");
         expect(html).toContain("6 additional workable days; 5 additional days allowed");
     });
 
@@ -206,6 +210,8 @@ describe("Weekly workspace", () => {
         const html = renderWeeklyWorkspace(state, "2026-11-02");
 
         expect(html).toContain("Contractual target reached. Use Day Planning to schedule explicit overtime.");
+        expect(html).toContain("Scheduled: 1d / 8hrs");
+        expect(html).not.toContain("No suggested shift");
         expect(html).not.toContain("optional overtime");
     });
 });

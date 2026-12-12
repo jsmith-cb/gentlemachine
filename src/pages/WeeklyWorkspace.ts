@@ -30,6 +30,12 @@ function shortDate(date: string): string {
         .format(new Date(year, month - 1, day));
 }
 
+function formatCompactHours(minutes: number): string {
+    const hours = Math.floor(minutes / 60);
+    const remainder = minutes % 60;
+    return remainder === 0 ? `${hours}hrs` : `${hours}h ${remainder}m`;
+}
+
 type MiniShiftLayout = { shift: Shift; lane: number; lanes: number };
 
 function layoutMiniShifts(shifts: Shift[]): MiniShiftLayout[] {
@@ -135,6 +141,7 @@ export function renderWeeklyWorkspace(
                 `${formatMinutes(summary.scheduledMinutes)} scheduled).`;
         });
     return `<dialog class="weekly-workspace-dialog" id="weekly-workspace-dialog"
+        style="--weekly-columns:${openDays.length}"
         aria-labelledby="weekly-workspace-title">
         <div class="weekly-workspace-header">
             <div><p class="section-label">Weekly workspace</p>
@@ -217,12 +224,19 @@ function renderRoster(
         <div class="weekly-roster-list">${employees.map((employee) => {
             const name = employeeFullName(employee);
             const balance = getWeeklyEmployeeSchedulingBalance(state, employee.id, weekStart);
+            const weekEnd = addDays(weekStart, 6);
+            const scheduledDays = new Set(state.shifts.filter((shift) =>
+                shift.employeeId === employee.id && shift.date >= weekStart && shift.date <= weekEnd,
+            ).map(({ date }) => date)).size;
             const status = balance.overMinutes > 0
-                ? `${formatMinutes(balance.overMinutes)} contractual over target`
+                ? `${formatMinutes(balance.overMinutes)} over`
                 : balance.remainingMinutes === 0
-                    ? "On target"
-                    : `${formatMinutes(balance.remainingMinutes)} contractual remaining`;
-            const next = balance.suggestedShiftMinutes > 0
+                    ? "Target met"
+                    : `${formatMinutes(balance.remainingMinutes)} remaining`;
+            const suggestedShift = balance.suggestedShiftMinutes > 0
+                ? `Remaining: ${balance.plannedWorkingDays}d / ${formatCompactHours(balance.remainingMinutes)}`
+                : `Scheduled: ${scheduledDays}d / ${formatCompactHours(balance.scheduledMinutes)}`;
+            const nextDetail = balance.suggestedShiftMinutes > 0
                 ? `Next scheduled ${formatMinutes(balance.suggestedShiftMinutes)}`
                 : balance.automationUnavailableReason ?? "No automatic shift recommendation";
             const balanceClass = balance.overMinutes > 0
@@ -230,23 +244,22 @@ function renderRoster(
                 : balance.remainingMinutes > 0
                     ? " weekly-roster-balance--remaining"
                     : " weekly-roster-balance--target";
-            const dayCount = `${balance.plannedWorkingDays} new day${balance.plannedWorkingDays === 1 ? "" : "s"} planned`;
-            const capacity = `Current days ${formatMinutes(balance.existingWorkdayCapacityMinutes)} · ` +
-                `New days ${formatMinutes(balance.additionalWorkdayCapacityMinutes)}`;
             const shortfall = balance.projectedShortfallMinutes > 0
                 ? ` · ${formatMinutes(balance.projectedShortfallMinutes)} contractual shortfall` : "";
             const detail = `${status}. ${formatMinutes(balance.existingWorkdayCapacityMinutes)} capacity remains ` +
                 `on ${balance.existingWorkdaysWithCapacity} scheduled days; ` +
                 `${formatMinutes(balance.additionalWorkdayCapacityMinutes)} capacity remains on additional days. ` +
                 `${balance.remainingWorkableDays} additional workable days; ` +
-                `${balance.remainingAllowableWorkdays} additional days allowed. ${next}.${shortfall}`;
+                `${balance.remainingAllowableWorkdays} additional days allowed. ${nextDetail}.${shortfall}`;
             return `<button type="button" draggable="true" class="weekly-roster-person${selectedEmployeeId === employee.id ? " weekly-roster-person--selected" : ""}"
                 data-drag-employee="${escapeHtml(employee.id)}" data-employee-name="${escapeHtml(name.toLocaleLowerCase())}"
-                title="${escapeHtml(detail)}" ${query && !name.toLocaleLowerCase().includes(query) ? "hidden" : ""}>
-                <strong>${escapeHtml(name)}</strong>
-                <span class="weekly-roster-balance${balanceClass}">${status}</span>
-                <small>${dayCount} · ${next}${shortfall}</small>
-                <small>${capacity}</small>
+                title="${escapeHtml(detail)}" aria-label="${escapeHtml(`${name}. ${detail}`)}"
+                ${query && !name.toLocaleLowerCase().includes(query) ? "hidden" : ""}>
+                <span class="weekly-roster-person-heading">
+                    <strong>${escapeHtml(name)}</strong>
+                    <span class="weekly-roster-balance${balanceClass}">${status}</span>
+                </span>
+                <small class="weekly-roster-suggestion">${escapeHtml(suggestedShift)}</small>
             </button>`;
         }).join("")}</div>
         <p class="weekly-roster-help">Drag an employee onto a day to add a proposed shift.</p>
