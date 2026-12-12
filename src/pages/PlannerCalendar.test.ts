@@ -194,7 +194,7 @@ describe("Planner calendar vacation markers", () => {
         expect(html).toContain("On target");
     });
 
-    it("shows the same active under-target employees in the badge and weekly guidance", () => {
+    it("keeps the weekly under-target badge without duplicating guidance in the workspace", () => {
         const state = createInitialPlannerState();
         state.selectedYear = 2026;
         state.selectedMonth = 11;
@@ -219,8 +219,10 @@ describe("Planner calendar vacation markers", () => {
         );
 
         expect(html).toContain("2 under");
-        expect(html).toContain("Employee A is 5:00 under their weekly target");
-        expect(html).toContain("Employee B is 5:00 under their weekly target");
+        expect(html).not.toContain("Employee A is 5:00 under their weekly target");
+        expect(html).not.toContain("Employee B is 5:00 under their weekly target");
+        expect(html).toContain('data-drag-employee="a"');
+        expect(html).toContain('data-drag-employee="b"');
     });
 
     it("provides a contextual weekly-workspace entry point", () => {

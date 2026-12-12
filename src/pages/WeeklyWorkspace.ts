@@ -1,12 +1,18 @@
 import { employeeFullName } from "../services/employeeIdentity";
 import { getCoverageGapsForDate } from "../services/coverageService";
-import { formatDifferenceMinutes, formatMinutes, timeToMinutes } from "../services/hoursService";
+import {
+    formatMinutes,
+    timeToMinutes,
+} from "../services/hoursService";
 import { getOpenOperatingDays, getOperatingHoursForDate } from "../services/storeHoursService";
 import {
     getWeeklyEmployeeSchedulingBalance,
 } from "../services/weeklyPlanningService";
 import type { EmployeeWeekSummary, PlannerState, Shift, ValidationIssue } from "../types/planning";
-import { getShiftBreakMinutes } from "../services/breakPolicyService";
+import {
+    getShiftBreakMinutes,
+} from "../services/breakPolicyService";
+import { getWeeklyBusinessOverview } from "../services/weeklyOverviewService";
 
 const DAY_LABELS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
 
@@ -102,7 +108,7 @@ function renderMiniTimeline(state: PlannerState, date: string): string {
 export function renderWeeklyWorkspace(
     state: PlannerState,
     weekStart: string,
-    summaries: EmployeeWeekSummary[] = [],
+    _summaries: EmployeeWeekSummary[] = [],
     employeeSearch = "",
     selectedEmployeeId: string | null = null,
     issues: ValidationIssue[] = [],
@@ -122,24 +128,7 @@ export function renderWeeklyWorkspace(
         issue.message.includes(`${weekStart}–${weekEnd}`),
     );
     const weekLevelIssues = weekIssues.filter(({ date }) => date === undefined);
-    const dayIssueCount = weekIssues.length - weekLevelIssues.length;
     const hasShifts = state.shifts.some(({ date }) => date >= weekStart && date <= weekEnd);
-    const weeklyTargetGuidance = summaries
-        .filter((summary) => summary.weekStart === weekStart && summary.differenceMinutes !== 0)
-        .filter((summary) => state.employees.some((employee) =>
-            employee.id === summary.employeeId && employee.status === "active"))
-        .filter((summary) => !weekLevelIssues.some((issue) =>
-            issue.category === "hours" && issue.employeeId === summary.employeeId &&
-            issue.weekStart === weekStart))
-        .map((summary) => {
-            const employee = state.employees.find(({ id }) => id === summary.employeeId);
-            const direction = summary.differenceMinutes < 0 ? "under" : "over";
-            return `${employee ? employeeFullName(employee) : summary.employeeId} is ` +
-                `${formatMinutes(Math.abs(summary.differenceMinutes))} ${direction} their weekly target ` +
-                `(${formatMinutes(summary.contractualContributionMinutes)} contractual / ` +
-                `${formatMinutes(summary.targetMinutes)} target; ` +
-                `${formatMinutes(summary.scheduledMinutes)} scheduled).`;
-        });
     return `<dialog class="weekly-workspace-dialog" id="weekly-workspace-dialog"
         style="--weekly-columns:${openDays.length}"
         aria-labelledby="weekly-workspace-title">
@@ -172,17 +161,13 @@ export function renderWeeklyWorkspace(
                 </div>
                 ${renderRoster(state, weekStart, employeeSearch, selectedEmployeeId)}
             </div>
-            ${renderTotals(state, summaries, weekStart)}
-            <section class="weekly-guidance" aria-labelledby="weekly-guidance-title">
-                <div><p class="section-label">Schedule guidance</p><h3 id="weekly-guidance-title">This week</h3></div>
-                ${weekLevelIssues.length || weeklyTargetGuidance.length ? `<div class="weekly-guidance-list">${weekLevelIssues.map((issue) =>
-                    `<p class="weekly-guidance-item weekly-guidance-item--${issue.severity}"><strong>${issue.severity === "error" ? "Error" : "Guidance"}</strong><span>${escapeHtml(issue.message)}</span></p>`,
-                ).join("")}${weeklyTargetGuidance.map((message) =>
-                    `<p class="weekly-guidance-item weekly-guidance-item--warning"><strong>Guidance</strong><span>${escapeHtml(message)}</span></p>`,
-                ).join("")}</div>` : dayIssueCount
-                    ? `<p class="weekly-guidance-local">${dayIssueCount} day-specific issue${dayIssueCount === 1 ? " is" : "s are"} shown above.</p>`
-                    : `<p class="weekly-guidance-clear">No guidance for this week.</p>`}
-            </section>
+            ${renderWeeklyOverview(state, weekStart)}
+            ${weekLevelIssues.length ? `<section class="weekly-validation" aria-labelledby="weekly-validation-title">
+                <h3 id="weekly-validation-title">Weekly validation</h3>
+                <div>${weekLevelIssues.map((issue) =>
+                    `<p class="weekly-validation-item weekly-validation-item--${issue.severity}" role="${issue.severity === "error" ? "alert" : "status"}"><strong>${issue.severity === "error" ? "Error" : "Warning"}</strong><span>${escapeHtml(issue.message)}</span></p>`,
+                ).join("")}</div>
+            </section>` : ""}
         </div>
     </dialog>`;
 }
@@ -266,17 +251,69 @@ function renderRoster(
     </aside>`;
 }
 
-function renderTotals(state: PlannerState, summaries: EmployeeWeekSummary[], weekStart: string): string {
-    return `<details class="weekly-totals"><summary><span class="weekly-totals-title">Employee shift totals <i aria-hidden="true">⌄</i></span><small>Contractual / target · Scheduled</small></summary>
-        <div class="weekly-totals-grid">${state.employees.filter(({ status }) => status === "active").map((employee) => {
-            const summary = summaries.find((candidate) => candidate.weekStart === weekStart && candidate.employeeId === employee.id);
-            const scheduled = summary?.scheduledMinutes ?? 0;
-            const contractual = summary?.contractualContributionMinutes ?? 0;
-            const target = summary?.targetMinutes ?? employee.weeklyTargetMinutes;
-            const difference = contractual - target;
-            return `<div class="weekly-total-row"><strong>${escapeHtml(employeeFullName(employee))}</strong>
-                <span>${formatMinutes(contractual)} / ${formatMinutes(target)} · ${formatMinutes(scheduled)} scheduled</span>
-                <small class="weekly-total-${difference < 0 ? "under" : difference > 0 ? "over" : "clear"}">${difference === 0 ? "Target satisfied" : formatDifferenceMinutes(difference)}</small></div>`;
-        }).join("")}</div>
+function renderWeeklyOverview(state: PlannerState, weekStart: string): string {
+    const overview = getWeeklyBusinessOverview(state, weekStart);
+    const contractualPercent = overview.contractual.fulfillmentPercent;
+    const coveragePercent = overview.coverage.coveragePercent;
+    const scheduled = overview.workforce.scheduledMinutes;
+    const staffingPeak = Math.max(1, overview.staffingProfile.peakConcurrentEmployees);
+    const workingShare = scheduled === 0 ? 0 : (overview.workforce.workingMinutes / scheduled) * 100;
+    const breakShare = scheduled === 0 ? 0 : (overview.workforce.breakMinutes / scheduled) * 100;
+
+    return `<details class="weekly-totals" open><summary><span class="weekly-totals-title">Weekly overview <i aria-hidden="true">⌄</i></span><small>Contracts · Coverage · Workforce</small></summary>
+        <div class="weekly-overview">
+            <section class="weekly-overview-panel${contractualPercent === 100 ? " weekly-overview-panel--complete" : " weekly-overview-panel--attention"}" aria-labelledby="weekly-overview-contractual-title">
+                <h4 id="weekly-overview-contractual-title">Contractual fulfillment</h4>
+                <strong class="weekly-overview-primary">${contractualPercent === null ? "—" : `${contractualPercent}%`}</strong>
+                <span class="weekly-overview-subtitle">${formatMinutes(overview.contractual.contributionMinutes)} / ${formatMinutes(overview.contractual.targetMinutes)}</span>
+                <progress value="${contractualPercent ?? 0}" max="100" aria-label="${contractualPercent === null ? "No contractual target" : `${contractualPercent}% contractual fulfillment`}"></progress>
+                <dl class="weekly-overview-supporting">
+                    <div><dt>Targets met</dt><dd>${overview.contractual.employeesMet} / ${overview.contractual.employeeCount}</dd></div>
+                    <div><dt>Shortfall</dt><dd>${formatMinutes(overview.contractual.shortfallMinutes)}</dd></div>
+                    <div><dt>Overtime</dt><dd>${formatMinutes(overview.contractual.overtimeMinutes)}</dd></div>
+                </dl>
+            </section>
+            <section class="weekly-overview-panel${coveragePercent === 100 ? " weekly-overview-panel--complete" : " weekly-overview-panel--attention"}" aria-labelledby="weekly-overview-coverage-title">
+                <h4 id="weekly-overview-coverage-title">Business coverage</h4>
+                <strong class="weekly-overview-primary">${coveragePercent === null ? "—" : `${coveragePercent}%`}</strong>
+                <span class="weekly-overview-subtitle">${coveragePercent === null ? "No staffing requirement" : "Operating hours covered"}</span>
+                <progress value="${coveragePercent ?? 0}" max="100" aria-label="${coveragePercent === null ? "No staffing requirement" : `${coveragePercent}% business coverage`}"></progress>
+                <dl class="weekly-overview-supporting">
+                    <div><dt>Days covered</dt><dd>${overview.coverage.fullyCoveredDays} / ${overview.coverage.daily.length}</dd></div>
+                    <div><dt>Shortfall</dt><dd>${formatMinutes(overview.coverage.shortfallStaffMinutes)}</dd></div>
+                    <div><dt>Need attention</dt><dd>${overview.coverage.attentionDays}</dd></div>
+                </dl>
+            </section>
+            <section class="weekly-overview-panel weekly-overview-panel--workforce" aria-labelledby="weekly-overview-workforce-title">
+                <h4 id="weekly-overview-workforce-title">Workforce allocation</h4>
+                <strong class="weekly-overview-primary">${formatMinutes(overview.workforce.scheduledMinutes)}</strong>
+                <span class="weekly-overview-subtitle">Total scheduled</span>
+                <div class="weekly-overview-segments" role="img" aria-label="${formatMinutes(overview.workforce.workingMinutes)} planned working and ${formatMinutes(overview.workforce.breakMinutes)} planned breaks">
+                    <i style="width:${workingShare}%"></i><b style="width:${breakShare}%"></b>
+                </div>
+                <dl class="weekly-overview-supporting">
+                    <div><dt>Working</dt><dd>${formatMinutes(overview.workforce.workingMinutes)}</dd></div>
+                    <div><dt>Breaks</dt><dd>${formatMinutes(overview.workforce.breakMinutes)}</dd></div>
+                    <div><dt>Working days</dt><dd>${overview.workforce.workingDays}</dd></div>
+                </dl>
+            </section>
+            <section class="weekly-overview-daily" aria-labelledby="weekly-overview-daily-title">
+                <div class="weekly-overview-daily-heading"><h4 id="weekly-overview-daily-title">Daily staffing profile</h4><span>Concurrent employees</span></div>
+                <div class="weekly-staffing-profiles" style="--weekly-overview-days:${overview.staffingProfile.daily.length};--weekly-staffing-grid-step:${100 / staffingPeak}%">${overview.staffingProfile.daily.map((day) => {
+                    const weekday = new Date(`${day.date}T00:00:00Z`).getUTCDay();
+                    return `<div class="weekly-staffing-profile" aria-label="${DAY_LABELS[weekday]} ${shortDate(day.date)}, peak ${day.peakConcurrentEmployees} employees, ${formatMinutes(day.scheduledMinutes)} scheduled">
+                        <div class="weekly-staffing-profile-heading"><strong>${DAY_LABELS[weekday].slice(0, 3)}</strong><span>Peak ${day.peakConcurrentEmployees}</span></div>
+                        <div class="weekly-staffing-chart" aria-label="Staffing from ${day.open} to ${day.close}">${day.intervals.map((interval) =>
+                            `<i class="weekly-staffing-bar${interval.hasShortfall ? " weekly-staffing-bar--shortfall" : ""}"
+                                style="height:${(interval.employeeCount / staffingPeak) * 100}%;flex-grow:${interval.durationMinutes}"
+                                title="${interval.start}–${interval.end}: ${interval.employeeCount} scheduled; ${interval.requiredStaffingLevel} required"
+                                aria-label="${interval.start} to ${interval.end}, ${interval.employeeCount} scheduled employees, ${interval.requiredStaffingLevel} required"></i>`,
+                        ).join("")}</div>
+                        <div class="weekly-staffing-times"><span>${day.open}</span><span>${day.close}</span></div>
+                        <small>Scheduled <strong>${formatMinutes(day.scheduledMinutes)}</strong></small>
+                    </div>`;
+                }).join("")}</div>
+            </section>
+        </div>
     </details>`;
 }

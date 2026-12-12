@@ -594,6 +594,25 @@ export function renderPlannerPage(
         const dialog = container.querySelector<HTMLDialogElement>("#weekly-workspace-dialog");
         if (!dialog || !selectedWeekStart) return;
         dialog.showModal();
+        dialog.addEventListener("wheel", (event) => {
+            if (event.ctrlKey || event.deltaY === 0 || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+            const body = dialog.querySelector<HTMLElement>(".weekly-workspace-body");
+            if (!body) return;
+            const target = event.target instanceof Element ? event.target : null;
+            const nestedScroller = target?.closest<HTMLElement>(
+                ".weekly-workspace-scroll, .weekly-roster-list",
+            );
+            const canScroll = (element: HTMLElement): boolean => {
+                if (element.scrollHeight <= element.clientHeight) return false;
+                return event.deltaY < 0
+                    ? element.scrollTop > 0
+                    : element.scrollTop + element.clientHeight < element.scrollHeight - 1;
+            };
+            const destination = nestedScroller && canScroll(nestedScroller) ? nestedScroller : body;
+            if (!canScroll(destination)) return;
+            event.preventDefault();
+            destination.scrollBy({ top: event.deltaY, behavior: "auto" });
+        }, { passive: false });
         dialog.querySelector<HTMLButtonElement>("[data-delete-week]")?.addEventListener("click", () => {
             if (!selectedWeekStart || weekHasWorkingChanges(confirmedShifts, state.shifts, selectedWeekStart)) return;
             pendingDeleteWeekStart = selectedWeekStart;
