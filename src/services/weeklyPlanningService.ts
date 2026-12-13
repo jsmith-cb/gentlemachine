@@ -17,6 +17,7 @@ import {
     getContractualContributionOptions,
     getEmployeeContractualContributionMinutes,
 } from "./breakPolicyService";
+import { weekContainsUnresolvedPublicHoliday } from "./storeHoursService";
 
 const SCHEDULING_INCREMENT_MINUTES = 30;
 export interface WeeklyEmployeeSchedulingBalance {
@@ -38,6 +39,7 @@ export interface WeeklyEmployeeSchedulingBalance {
     automatedContractualCapacityMinutes: number;
     projectedShortfallMinutes: number;
     automationUnavailableReason: string | null;
+    contractualGuidanceAvailable: boolean;
 }
 
 export type WeeklyDropProposal =
@@ -262,6 +264,9 @@ export function getWeeklyEmployeeSchedulingBalance(
     const employee = state.employees.find(({ id }) => id === employeeId);
     if (!employee) throw new Error(`Unknown employee ${employeeId}.`);
     const weekEnd = addDays(weekStart, 6);
+    const contractualGuidanceAvailable = !weekContainsUnresolvedPublicHoliday(
+        state.calendarEvents, weekStart,
+    );
     const weekShifts = state.shifts.filter((shift) =>
         shift.employeeId === employeeId && shift.date >= weekStart && shift.date <= weekEnd);
     const scheduledMinutes = weekShifts.reduce(
@@ -352,16 +357,20 @@ export function getWeeklyEmployeeSchedulingBalance(
         remainingAllowableWorkdays,
         remainingWorkableDays: allAdditionalWorkdayCapacities.length,
         existingWorkdaysWithCapacity: existingWorkdayCapacities.length,
-        plannedWorkingDays,
-        plannedShiftBlocks,
-        suggestedShiftMinutes,
+        plannedWorkingDays: contractualGuidanceAvailable ? plannedWorkingDays : 0,
+        plannedShiftBlocks: contractualGuidanceAvailable ? plannedShiftBlocks : 0,
+        suggestedShiftMinutes: contractualGuidanceAvailable ? suggestedShiftMinutes : 0,
         existingWorkdayCapacityMinutes,
         additionalWorkdayCapacityMinutes,
         availableCapacityMinutes,
         automatedCapacityMinutes,
         automatedContractualCapacityMinutes,
-        projectedShortfallMinutes: Math.max(0, remainingMinutes - feasibleAutomatedMinutes),
-        automationUnavailableReason,
+        projectedShortfallMinutes: contractualGuidanceAvailable
+            ? Math.max(0, remainingMinutes - feasibleAutomatedMinutes) : 0,
+        automationUnavailableReason: contractualGuidanceAvailable
+            ? automationUnavailableReason
+            : "Public holiday entitlement is unresolved for this week. Plan shifts manually until entitlement is confirmed.",
+        contractualGuidanceAvailable,
     };
 }
 

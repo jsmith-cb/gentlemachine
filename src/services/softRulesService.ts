@@ -1,7 +1,7 @@
 import { activeEmployees } from "./teamService";
 import { employeeFullName } from "./employeeIdentity";
 import { getDayOfWeek } from "./hoursService";
-import { getOperatingDay } from "./storeHoursService";
+import { getOperatingHoursForDate } from "./storeHoursService";
 import { overlapsVacation } from "./vacationService";
 
 import type {
@@ -11,6 +11,7 @@ import type {
     SoftRuleSettings,
     StoreHours,
     VacationPeriod,
+    BusinessOperatingException,
 } from "../types/planning";
 
 export const DEFAULT_SOFT_RULE_SETTINGS: SoftRuleSettings = {
@@ -53,6 +54,7 @@ export function getApplicableWeekends(
     storeHours: StoreHours,
     year: number,
     month: number,
+    operatingExceptions: readonly BusinessOperatingException[] = [],
 ): ApplicableWeekend[] {
     const monthPrefix = `${year}-${String(month).padStart(2, "0")}-`;
     const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -62,7 +64,7 @@ export function getApplicableWeekends(
         const date = dateKey(year, month, day);
         const dayOfWeek = getDayOfWeek(date);
         if (dayOfWeek !== 0 && dayOfWeek !== 6) continue;
-        if (!getOperatingDay(storeHours, dayOfWeek)?.isOpen ||
+        if (!getOperatingHoursForDate(storeHours, date, operatingExceptions) ||
             !employee.availability.days.includes(dayOfWeek)) continue;
         const saturday = dayOfWeek === 6 ? date : addDays(date, -1);
         const applicable = weekends.get(saturday) ?? [];
@@ -96,6 +98,7 @@ export function evaluateSoftRules(state: PlannerState): SoftRuleGuidance[] {
         const weekends = getApplicableWeekends(
             employee, state.vacations, state.storeHours,
             state.selectedYear, state.selectedMonth,
+            state.operatingExceptions,
         );
         if (weekends.length === 0 || weekends.some((weekend) =>
             weekendIsUnscheduled(weekend, employee.id, state.shifts),

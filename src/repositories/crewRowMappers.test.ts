@@ -41,6 +41,8 @@ function canonicalRows() {
             end_date: "2026-10-16",
         }],
         sicknesses: [],
+        calendarEvents: [],
+        operatingExceptions: [],
         settings: {
             business_id: BUSINESS_ID,
             store_hours: DEFAULT_STORE_HOURS,

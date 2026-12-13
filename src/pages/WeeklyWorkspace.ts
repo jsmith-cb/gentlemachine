@@ -4,7 +4,12 @@ import {
     formatMinutes,
     timeToMinutes,
 } from "../services/hoursService";
-import { getOpenOperatingDays, getOperatingHoursForDate } from "../services/storeHoursService";
+import {
+    getCalendarEventsForDate,
+    getOperatingHoursForDate,
+    getVisibleDatesForWeek,
+    weekContainsUnresolvedPublicHoliday,
+} from "../services/storeHoursService";
 import {
     getWeeklyEmployeeSchedulingBalance,
 } from "../services/weeklyPlanningService";
@@ -24,10 +29,6 @@ function escapeHtml(value: string): string {
 function addDays(date: string, days: number): string {
     const [year, month, day] = date.split("-").map(Number);
     return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
-}
-
-function dateForWeekday(weekStart: string, weekday: number): string {
-    return addDays(weekStart, weekday === 0 ? 6 : weekday - 1);
 }
 
 function shortDate(date: string): string {
@@ -60,7 +61,7 @@ function layoutMiniShifts(shifts: Shift[]): MiniShiftLayout[] {
 }
 
 function renderMiniTimeline(state: PlannerState, date: string): string {
-    const operating = getOperatingHoursForDate(state.storeHours, date);
+    const operating = getOperatingHoursForDate(state.storeHours, date, state.operatingExceptions);
     if (!operating) return `<div class="weekly-mini-timeline weekly-mini-timeline--closed">Closed</div>`;
     const opening = timeToMinutes(operating.open);
     const duration = timeToMinutes(operating.close) - opening;
@@ -120,7 +121,9 @@ export function renderWeeklyWorkspace(
         feedback: string | null;
     } | null = null,
 ): string {
-    const openDays = getOpenOperatingDays(state.storeHours);
+    const visibleDates = getVisibleDatesForWeek(
+        state.storeHours, state.operatingExceptions, state.calendarEvents, weekStart,
+    );
     const weekEnd = addDays(weekStart, 6);
     const weekIssues = issues.filter((issue) =>
         (issue.date !== undefined && issue.date >= weekStart && issue.date <= weekEnd) ||
@@ -130,7 +133,7 @@ export function renderWeeklyWorkspace(
     const weekLevelIssues = weekIssues.filter(({ date }) => date === undefined);
     const hasShifts = state.shifts.some(({ date }) => date >= weekStart && date <= weekEnd);
     return `<dialog class="weekly-workspace-dialog" id="weekly-workspace-dialog"
-        style="--weekly-columns:${openDays.length}"
+        style="--weekly-columns:${visibleDates.length}"
         aria-labelledby="weekly-workspace-title">
         <div class="weekly-workspace-header">
             <div><p class="section-label">Weekly workspace</p>
@@ -146,16 +149,17 @@ export function renderWeeklyWorkspace(
             </div>
         </div>
         ${generation?.feedback ? `<p class="weekly-generation-feedback" role="status">${escapeHtml(generation.feedback)}</p>` : ""}
+        ${weekContainsUnresolvedPublicHoliday(state.calendarEvents, weekStart) ? `<p class="weekly-generation-feedback" role="status">Automatic generation is unavailable because this week contains a public holiday with unresolved contractual entitlement. Manual scheduling remains available.</p>` : ""}
         <div class="weekly-workspace-body">
             <div class="weekly-workspace-main">
                 <div class="weekly-workspace-scroll">
-                    <div class="weekly-workspace-days" style="--weekly-columns:${openDays.length}">
-                        ${openDays.map((weekday) => renderDay(
+                    <div class="weekly-workspace-days" style="--weekly-columns:${visibleDates.length}">
+                        ${visibleDates.map((date) => renderDay(
                             state,
-                            dateForWeekday(weekStart, weekday),
-                            weekday,
+                            date,
+                            new Date(`${date}T00:00:00Z`).getUTCDay(),
                             dropFeedback,
-                            weekIssues.filter((issue) => issue.date === dateForWeekday(weekStart, weekday)),
+                            weekIssues.filter((issue) => issue.date === date),
                         )).join("")}
                     </div>
                 </div>
@@ -180,10 +184,14 @@ function renderDay(
     issues: ValidationIssue[],
 ): string {
     const hasError = issues.some(({ severity }) => severity === "error");
+    const events = getCalendarEventsForDate(state.calendarEvents, date);
+    const operating = getOperatingHoursForDate(state.storeHours, date, state.operatingExceptions);
     return `<section class="weekly-workspace-day${hasError ? " weekly-workspace-day--error" : ""}" data-week-drop-date="${date}">
         <button type="button" class="weekly-workspace-day-header" data-open-week-day="${date}">
             <span>${DAY_LABELS[weekday]}</span><strong>${shortDate(date)}</strong>
         </button>
+        ${events.length ? `<div class="weekly-calendar-events">${events.map((event) => `<span>${escapeHtml(event.name)}</span>`).join("")}</div>` : ""}
+        ${operating ? "" : `<p class="weekly-calendar-closed">Closed</p>`}
         ${renderMiniTimeline(state, date)}
         ${issues.length ? `<div class="weekly-day-issues" aria-label="Issues for ${shortDate(date)}">${issues.map((issue) =>
             `<p class="weekly-day-issue weekly-day-issue--${issue.severity}"><strong>${issue.severity === "error" ? "Error" : "Guidance"}</strong><span>${escapeHtml(issue.message)}</span></p>`,
@@ -200,6 +208,7 @@ function renderRoster(
     selectedEmployeeId: string | null,
 ): string {
     const query = search.trim().toLocaleLowerCase();
+    const unresolvedHoliday = weekContainsUnresolvedPublicHoliday(state.calendarEvents, weekStart);
     const employees = state.employees.filter(({ status }) => status === "active")
         .sort((left, right) => employeeFullName(left).localeCompare(employeeFullName(right)));
     return `<aside class="weekly-roster" aria-labelledby="weekly-roster-title">
@@ -213,25 +222,33 @@ function renderRoster(
             const scheduledDays = new Set(state.shifts.filter((shift) =>
                 shift.employeeId === employee.id && shift.date >= weekStart && shift.date <= weekEnd,
             ).map(({ date }) => date)).size;
-            const status = balance.overMinutes > 0
+            const status = unresolvedHoliday
+                ? "Holiday entitlement pending"
+                : balance.overMinutes > 0
                 ? `${formatMinutes(balance.overMinutes)} over`
                 : balance.remainingMinutes === 0
                     ? "Target met"
                     : `${formatMinutes(balance.remainingMinutes)} remaining`;
-            const suggestedShift = balance.suggestedShiftMinutes > 0
+            const suggestedShift = unresolvedHoliday
+                ? `Scheduled: ${scheduledDays}d / ${formatCompactHours(balance.scheduledMinutes)}`
+                : balance.suggestedShiftMinutes > 0
                 ? `Remaining: ${balance.plannedWorkingDays}d / ${formatCompactHours(balance.remainingMinutes)}`
                 : `Scheduled: ${scheduledDays}d / ${formatCompactHours(balance.scheduledMinutes)}`;
             const nextDetail = balance.suggestedShiftMinutes > 0
                 ? `Next scheduled ${formatMinutes(balance.suggestedShiftMinutes)}`
                 : balance.automationUnavailableReason ?? "No automatic shift recommendation";
-            const balanceClass = balance.overMinutes > 0
+            const balanceClass = unresolvedHoliday
+                ? " weekly-roster-balance--remaining"
+                : balance.overMinutes > 0
                 ? " weekly-roster-balance--over"
                 : balance.remainingMinutes > 0
                     ? " weekly-roster-balance--remaining"
                     : " weekly-roster-balance--target";
-            const shortfall = balance.projectedShortfallMinutes > 0
+            const shortfall = !unresolvedHoliday && balance.projectedShortfallMinutes > 0
                 ? ` · ${formatMinutes(balance.projectedShortfallMinutes)} contractual shortfall` : "";
-            const detail = `${status}. ${formatMinutes(balance.existingWorkdayCapacityMinutes)} capacity remains ` +
+            const detail = unresolvedHoliday
+                ? `${status}. Scheduled ${scheduledDays} days / ${formatCompactHours(balance.scheduledMinutes)}.`
+                : `${status}. ${formatMinutes(balance.existingWorkdayCapacityMinutes)} capacity remains ` +
                 `on ${balance.existingWorkdaysWithCapacity} scheduled days; ` +
                 `${formatMinutes(balance.additionalWorkdayCapacityMinutes)} capacity remains on additional days. ` +
                 `${balance.remainingWorkableDays} additional workable days; ` +
@@ -253,6 +270,7 @@ function renderRoster(
 
 function renderWeeklyOverview(state: PlannerState, weekStart: string): string {
     const overview = getWeeklyBusinessOverview(state, weekStart);
+    const unresolvedHoliday = weekContainsUnresolvedPublicHoliday(state.calendarEvents, weekStart);
     const contractualPercent = overview.contractual.fulfillmentPercent;
     const coveragePercent = overview.coverage.coveragePercent;
     const scheduled = overview.workforce.scheduledMinutes;
@@ -264,13 +282,15 @@ function renderWeeklyOverview(state: PlannerState, weekStart: string): string {
         <div class="weekly-overview">
             <section class="weekly-overview-panel${contractualPercent === 100 ? " weekly-overview-panel--complete" : " weekly-overview-panel--attention"}" aria-labelledby="weekly-overview-contractual-title">
                 <h4 id="weekly-overview-contractual-title">Contractual fulfillment</h4>
-                <strong class="weekly-overview-primary">${contractualPercent === null ? "—" : `${contractualPercent}%`}</strong>
-                <span class="weekly-overview-subtitle">${formatMinutes(overview.contractual.contributionMinutes)} / ${formatMinutes(overview.contractual.targetMinutes)}</span>
-                <progress value="${contractualPercent ?? 0}" max="100" aria-label="${contractualPercent === null ? "No contractual target" : `${contractualPercent}% contractual fulfillment`}"></progress>
+                <strong class="weekly-overview-primary">${unresolvedHoliday ? "Pending" : contractualPercent === null ? "—" : `${contractualPercent}%`}</strong>
+                <span class="weekly-overview-subtitle">${unresolvedHoliday ? "Public holiday entitlement is unresolved" : `${formatMinutes(overview.contractual.contributionMinutes)} / ${formatMinutes(overview.contractual.targetMinutes)}`}</span>
+                <progress value="${unresolvedHoliday ? 0 : contractualPercent ?? 0}" max="100" aria-label="${unresolvedHoliday ? "Contractual fulfillment pending holiday entitlement" : contractualPercent === null ? "No contractual target" : `${contractualPercent}% contractual fulfillment`}"></progress>
                 <dl class="weekly-overview-supporting">
-                    <div><dt>Targets met</dt><dd>${overview.contractual.employeesMet} / ${overview.contractual.employeeCount}</dd></div>
-                    <div><dt>Shortfall</dt><dd>${formatMinutes(overview.contractual.shortfallMinutes)}</dd></div>
-                    <div><dt>Overtime</dt><dd>${formatMinutes(overview.contractual.overtimeMinutes)}</dd></div>
+                    ${unresolvedHoliday
+                        ? `<div><dt>Targets met</dt><dd>Pending</dd></div><div><dt>Shortfall</dt><dd>Pending</dd></div><div><dt>Overtime</dt><dd>Pending</dd></div>`
+                        : `<div><dt>Targets met</dt><dd>${overview.contractual.employeesMet} / ${overview.contractual.employeeCount}</dd></div>
+                           <div><dt>Shortfall</dt><dd>${formatMinutes(overview.contractual.shortfallMinutes)}</dd></div>
+                           <div><dt>Overtime</dt><dd>${formatMinutes(overview.contractual.overtimeMinutes)}</dd></div>`}
                 </dl>
             </section>
             <section class="weekly-overview-panel${coveragePercent === 100 ? " weekly-overview-panel--complete" : " weekly-overview-panel--attention"}" aria-labelledby="weekly-overview-coverage-title">

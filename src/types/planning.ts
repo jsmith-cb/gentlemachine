@@ -14,6 +14,27 @@ export interface StoreHours {
     days: StoreOperatingDay[];
 }
 
+export type BusinessCalendarEventClassification = "public-holiday" | "business-event";
+
+export interface BusinessCalendarEvent {
+    id: string;
+    date: string;
+    name: string;
+    classification: BusinessCalendarEventClassification;
+}
+
+export type BusinessOperatingException = {
+    id: string;
+    date: string;
+    status: "standard" | "closed";
+} | {
+    id: string;
+    date: string;
+    status: "custom";
+    openTime: string;
+    closeTime: string;
+};
+
 export interface SoftRuleSettings {
     oneWeekendOffPerMonth: boolean;
 }
@@ -89,6 +110,8 @@ export interface PlannerState {
     minimumScheduledMinutesPerDay: number;
     maximumScheduledMinutesPerDay: number;
     breakPolicy: BreakPolicy;
+    calendarEvents: BusinessCalendarEvent[];
+    operatingExceptions: BusinessOperatingException[];
     employees: Employee[];
     shifts: Shift[];
     vacations: VacationPeriod[];

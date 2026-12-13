@@ -154,7 +154,9 @@ function validateStoreHours(
     shift: Shift,
     issues: ValidationIssue[],
 ): void {
-    const operating = getOperatingHoursForDate(state.storeHours, shift.date);
+    const operating = getOperatingHoursForDate(
+        state.storeHours, shift.date, state.operatingExceptions,
+    );
     if (!operating) {
         issues.push({
             severity: "error",

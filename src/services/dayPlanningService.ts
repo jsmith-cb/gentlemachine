@@ -28,7 +28,7 @@ export function moveShiftWithinDay(
 /** A read model for the Planner UI; Team availability remains authoritative. */
 export function availableTeamForDay(state: PlannerState, date: string): DayPlanningAvailability[] {
     const day = getDayOfWeek(date);
-    const operating = getOperatingHoursForDate(state.storeHours, date);
+    const operating = getOperatingHoursForDate(state.storeHours, date, state.operatingExceptions);
     if (!operating) return [];
     const opening = timeToMinutes(operating.open);
     const closing = timeToMinutes(operating.close);

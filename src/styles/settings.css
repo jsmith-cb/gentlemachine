@@ -5,6 +5,35 @@
     margin: 0 auto;
 }
 
+.business-calendar-columns {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+}
+
+.business-calendar-form {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .75rem;
+    align-items: end;
+}
+
+.business-calendar-form h4,
+.business-calendar-form button { grid-column: 1 / -1; }
+.business-calendar-form label { display: grid; gap: .35rem; }
+.business-calendar-custom-hours { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; grid-column: 1 / -1; }
+.business-calendar-list { display: grid; gap: .5rem; margin-top: 1rem; }
+.business-calendar-entry { display: grid; grid-template-columns: 8rem 1fr auto; gap: .75rem; padding: .65rem 0; border-top: 1px solid var(--border-color); }
+.business-calendar-entry div { display: flex; flex-wrap: wrap; gap: .4rem; }
+.business-calendar-entry span { display: inline-flex; gap: .35rem; align-items: center; }
+.business-calendar-entry button { border: 0; background: transparent; color: inherit; cursor: pointer; }
+
+@media (max-width: 760px) {
+    .business-calendar-columns,
+    .business-calendar-form { grid-template-columns: 1fr; }
+    .business-calendar-entry { grid-template-columns: 1fr; }
+}
+
 .store-hours-settings {
     overflow: hidden;
     background: var(--color-surface);

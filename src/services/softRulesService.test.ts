@@ -56,6 +56,37 @@ describe("one weekend off soft rule", () => {
             .toHaveLength(4);
     });
 
+    it("excludes exceptionally closed weekend dates", () => {
+        const person = employee([6]);
+        const weekends = getApplicableWeekends(
+            person, [], weekendHours(false), 2026, 3,
+            [{ id: "closed", date: "2026-03-14", status: "closed" }],
+        );
+
+        expect(weekends.flatMap(({ dates }) => dates)).not.toContain("2026-03-14");
+        expect(weekends).toHaveLength(3);
+    });
+
+    it("includes exceptionally opened weekend dates", () => {
+        const person = employee([0]);
+        const weekends = getApplicableWeekends(
+            person, [], weekendHours(false), 2026, 3,
+            [{
+                id: "open", date: "2026-03-08", status: "custom",
+                openTime: "11:00", closeTime: "15:00",
+            }],
+        );
+
+        expect(weekends).toEqual([{ key: "2026-03-07", dates: ["2026-03-08"] }]);
+    });
+
+    it("preserves ordinary weekend calculations without exceptions", () => {
+        const person = employee([6, 0]);
+
+        expect(getApplicableWeekends(person, [], weekendHours(true), 2026, 3, []))
+            .toEqual(getApplicableWeekends(person, [], weekendHours(true), 2026, 3));
+    });
+
     it("requires both applicable days off when store and employee include Saturday and Sunday", () => {
         const person = employee([6, 0]);
         const state = createInitialPlannerState(

@@ -267,6 +267,18 @@ describe("Planner weekly generation integration", () => {
         expect(result.state.shifts).toEqual([existing]);
     });
 
+    it("blocks automatic generation for a week with unresolved public holiday entitlement", () => {
+        const state = createInitialPlannerState();
+        state.calendarEvents = [{
+            id: "holiday", date: "2026-11-04", name: "Public holiday",
+            classification: "public-holiday",
+        }];
+
+        expect(generateDraftForEmptyPlanningWeek(state, "2026-11-02"))
+            .toEqual({ state, outcome: "unresolved-holiday" });
+        expect(state.shifts).toEqual([]);
+    });
+
     it("renders generated shifts with the same weekly adjustment interactions", () => {
         const state = createInitialPlannerState();
         state.selectedYear = 2026;

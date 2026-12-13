@@ -8,6 +8,8 @@ import { DEFAULT_BREAK_POLICY } from "../services/breakPolicyService";
 
 import type {
     BreakRule,
+    BusinessCalendarEvent,
+    BusinessOperatingException,
     Employee,
     PlannerState,
     Shift,
@@ -120,6 +122,8 @@ export function createInitialPlannerState(
     minimumScheduledMinutesPerDay = DEFAULT_MINIMUM_SCHEDULED_MINUTES_PER_DAY,
     maximumScheduledMinutesPerDay = DEFAULT_MAXIMUM_SCHEDULED_MINUTES_PER_DAY,
     providedBreakPolicy = DEFAULT_BREAK_POLICY,
+    providedCalendarEvents: BusinessCalendarEvent[] = [],
+    providedOperatingExceptions: BusinessOperatingException[] = [],
 ): PlannerState {
     const now = new Date();
 
@@ -135,5 +139,7 @@ export function createInitialPlannerState(
         shifts: providedShifts ?? [],
         vacations: providedVacations ?? [],
         sicknesses: providedSicknesses,
+        calendarEvents: providedCalendarEvents,
+        operatingExceptions: providedOperatingExceptions,
     };
 }

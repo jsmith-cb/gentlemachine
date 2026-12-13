@@ -4,7 +4,7 @@ import {
     getAdjustedWeeklyTargetMinutes,
     getDayOfWeek,
     getShiftDurationMinutes,
-    getWeekStartsForMonth,
+    getCalendarWeekStartsForMonth,
     getWeekStartDate,
     minutesToTime,
     timeToMinutes,
@@ -39,6 +39,8 @@ import {
 
 import type {
     Employee,
+    BusinessOperatingException,
+    BusinessCalendarEvent,
     BreakPolicy,
     PlannerState,
     Shift,
@@ -68,8 +70,9 @@ function legalWindow(
     employee: Employee,
     storeHours: StoreHours,
     date: string,
+    operatingExceptions: readonly BusinessOperatingException[] = [],
 ): { start: string; end: string } | null {
-    const operating = getOperatingHoursForDate(storeHours, date);
+    const operating = getOperatingHoursForDate(storeHours, date, operatingExceptions);
     if (!operating) return null;
     const { earliestStart, latestEnd } = employee.availability;
     return {
@@ -163,27 +166,6 @@ function roundDownToSlot(minutes: number): number {
     return Math.floor(minutes / GENERATION_SLOT_MINUTES) * GENERATION_SLOT_MINUTES;
 }
 
-function datesInPlanningWeek(
-    weekStart: string,
-    year: number,
-    month: number,
-    openDays: readonly number[],
-): string[] {
-    return [...openDays]
-        .sort((left, right) => ((left + 6) % 7) - ((right + 6) % 7))
-        .map((day) => addDays(weekStart, (day + 6) % 7))
-        .filter((date) => date.startsWith(`${year}-${String(month).padStart(2, "0")}-`));
-}
-
-function datesInCompletePlanningWeek(
-    weekStart: string,
-    openDays: readonly number[],
-): string[] {
-    return [...openDays]
-        .sort((left, right) => ((left + 6) % 7) - ((right + 6) % 7))
-        .map((day) => addDays(weekStart, (day + 6) % 7));
-}
-
 function generatedForEmployeeInWeek(
     generated: Shift[],
     employeeId: string,
@@ -261,6 +243,7 @@ function protectedWeekendDates(
     year: number,
     month: number,
     settings: SoftRuleSettings,
+    operatingExceptions: readonly BusinessOperatingException[] = [],
 ): Map<string, Set<string>> {
     const protectedDates = new Map<string, Set<string>>();
     if (!settings.oneWeekendOffPerMonth) return protectedDates;
@@ -269,6 +252,7 @@ function protectedWeekendDates(
         .forEach((employee, index) => {
             const weekends = getApplicableWeekends(
                 employee, vacations, storeHours, year, month,
+                operatingExceptions,
             );
             const selected = weekends[index % Math.max(weekends.length, 1)];
             if (selected) protectedDates.set(employee.id, new Set(selected.dates));
@@ -287,8 +271,9 @@ function bestShiftForEmployee(
     maximumScheduledMinutesPerDay: number,
     breakPolicy: BreakPolicy,
     remainingScheduledCapacityMinutes = Number.POSITIVE_INFINITY,
+    operatingExceptions: readonly BusinessOperatingException[] = [],
 ): ShiftCandidate | null {
-    const window = legalWindow(employee, storeHours, date);
+    const window = legalWindow(employee, storeHours, date, operatingExceptions);
     if (!window) return null;
     const windowStart = roundUpToSlot(timeToMinutes(window.start));
     const windowEnd = roundDownToSlot(timeToMinutes(window.end));
@@ -320,7 +305,7 @@ function bestShiftForEmployee(
     let bestPreferred = 0;
     let bestScheduled = 0;
     const preferred = preferredWindow(employee, getDayOfWeek(date), window);
-    const operating = getOperatingHoursForDate(storeHours, date)!;
+    const operating = getOperatingHoursForDate(storeHours, date, operatingExceptions)!;
     const placeLater = timeToMinutes(gaps[0]?.start ?? operating.open) >
         timeToMinutes(operating.open);
 
@@ -385,6 +370,7 @@ function extendShiftForSmallCoverageGap(
     minimumScheduledMinutesPerDay: number,
     maximumScheduledMinutesPerDay: number,
     breakPolicy: BreakPolicy,
+    operatingExceptions: readonly BusinessOperatingException[] = [],
 ): boolean {
     for (const gap of gaps) {
         const gapStart = timeToMinutes(gap.start);
@@ -398,7 +384,7 @@ function extendShiftForSmallCoverageGap(
             }
             const employee = active.find(({ id }) => id === shift.employeeId);
             if (!employee || overlapsVacation(vacations, employee.id, date, date)) return [];
-            const legal = legalWindow(employee, storeHours, date);
+            const legal = legalWindow(employee, storeHours, date, operatingExceptions);
             if (!legal) return [];
             const extended: Shift = timeToMinutes(shift.end) === gapStart
                 ? { ...shift, end: gap.end }
@@ -465,11 +451,14 @@ function compareCoverageCandidates(
     right: ShiftCandidate,
     gaps: Array<{ start: string; end: string }>,
     storeHours: StoreHours,
+    operatingExceptions: readonly BusinessOperatingException[] = [],
 ): number {
     if (Boolean(left.softRuleProtected) !== Boolean(right.softRuleProtected)) {
         return left.softRuleProtected ? 1 : -1;
     }
-    const operating = getOperatingHoursForDate(storeHours, left.shift.date);
+    const operating = getOperatingHoursForDate(
+        storeHours, left.shift.date, operatingExceptions,
+    );
     if (!operating) return 0;
     const focus = timeToMinutes(gaps[0]?.start ?? operating.open);
     const leftReachesFocus = left.legalStart <= focus;
@@ -505,6 +494,7 @@ function coverageGaps(
     month: number,
     minimumScheduledMinutesPerDay: number,
     maximumScheduledMinutesPerDay: number,
+    operatingExceptions: readonly BusinessOperatingException[] = [],
 ): Array<{ start: string; end: string }> {
     const state: PlannerState = {
         selectedYear: year,
@@ -518,6 +508,8 @@ function coverageGaps(
         shifts,
         vacations,
         sicknesses: [],
+        calendarEvents: [],
+        operatingExceptions: [...operatingExceptions],
     };
     return getCoverageGapsForDate(state, date);
 }
@@ -530,10 +522,11 @@ export function findContractExtensionCandidate(
     maximumScheduledMinutesPerDay = DEFAULT_MAXIMUM_SCHEDULED_MINUTES_PER_DAY,
     breakPolicy: BreakPolicy = DEFAULT_BREAK_POLICY,
     remainingScheduledCapacityMinutes = Number.POSITIVE_INFINITY,
+    operatingExceptions: readonly BusinessOperatingException[] = [],
 ): Shift | null {
     if (remainingTargetMinutes <= 0) return null;
 
-    const legal = legalWindow(employee, storeHours, shift.date);
+    const legal = legalWindow(employee, storeHours, shift.date, operatingExceptions);
     if (!legal) return null;
     const legalStart = roundUpToSlot(timeToMinutes(legal.start));
     const legalEnd = roundDownToSlot(timeToMinutes(legal.end));
@@ -584,6 +577,7 @@ function extendGeneratedShiftTowardTarget(
     remainingTargetMinutes: number,
     maximumScheduledMinutesPerDay: number,
     breakPolicy: BreakPolicy,
+    operatingExceptions: readonly BusinessOperatingException[] = [],
 ): boolean {
     if (remainingTargetMinutes <= 0) return false;
 
@@ -592,7 +586,7 @@ function extendGeneratedShiftTowardTarget(
         const shift = generated[index];
         if (!shift) continue;
         if (shift.employeeId !== employee.id || getWeekStartDate(shift.date) !== weekStart) continue;
-        const legal = legalWindow(employee, storeHours, shift.date);
+        const legal = legalWindow(employee, storeHours, shift.date, operatingExceptions);
         if (!legal) continue;
         const preferred = preferredWindow(employee, getDayOfWeek(shift.date), legal);
         const candidate = findContractExtensionCandidate(
@@ -603,6 +597,7 @@ function extendGeneratedShiftTowardTarget(
                 employee, [...existingShifts, ...generated], shift.date,
                 maximumScheduledMinutesPerDay,
             ),
+            operatingExceptions,
         );
         if (!candidate) continue;
         const addedContribution = getShiftContractualContributionMinutes(candidate, breakPolicy) -
@@ -640,6 +635,7 @@ function fulfillWeeklyTargets(
     maximumScheduledMinutesPerDay: number,
     breakPolicy: BreakPolicy,
     nextGeneratedShiftId: (date: string) => string,
+    operatingExceptions: readonly BusinessOperatingException[] = [],
 ): void {
     const ordered = [...active].sort((left, right) => {
         const flexibility = FLEXIBILITY_RANK[classifyGenerationFlexibility(left, storeHours)] -
@@ -679,6 +675,7 @@ function fulfillWeeklyTargets(
                 employee, storeHours, generated, existingShifts, weekStart, remaining,
                 maximumScheduledMinutesPerDay,
                 breakPolicy,
+                operatingExceptions,
             )) continue;
 
             const daysWorked = new Set(employeeWeek.map((shift) => shift.date)).size;
@@ -701,7 +698,7 @@ function fulfillWeeklyTargets(
                 if (contributionDifference !== 0) return contributionDifference;
 
                 const preferredFit = (date: string) => {
-                    const legal = legalWindow(employee, storeHours, date);
+                    const legal = legalWindow(employee, storeHours, date, operatingExceptions);
                     if (!legal) return 0;
                     const preferred = preferredWindow(employee, getDayOfWeek(date), legal);
                     return preferred
@@ -711,7 +708,7 @@ function fulfillWeeklyTargets(
                 return preferredFit(right) - preferredFit(left) || left.localeCompare(right);
             });
             const feasibleDates = availableDates.filter((date) => {
-                const operating = getOperatingHoursForDate(storeHours, date);
+                const operating = getOperatingHoursForDate(storeHours, date, operatingExceptions);
                 if (!operating) return false;
                 return bestShiftForEmployee(
                     employee,
@@ -726,12 +723,13 @@ function fulfillWeeklyTargets(
                     remainingEmployeeScheduledMinutesForDate(
                         employee, allShifts, date, maximumScheduledMinutesPerDay,
                     ),
+                    operatingExceptions,
                 ) !== null;
             });
             let selectedCandidate: ShiftCandidate | null = null;
             let selectedDate: string | null = null;
             for (const date of feasibleDates) {
-                const operating = getOperatingHoursForDate(storeHours, date);
+                const operating = getOperatingHoursForDate(storeHours, date, operatingExceptions);
                 if (!operating) continue;
                 const candidate = bestShiftForEmployee(
                     employee,
@@ -746,6 +744,7 @@ function fulfillWeeklyTargets(
                     remainingEmployeeScheduledMinutesForDate(
                         employee, allShifts, date, maximumScheduledMinutesPerDay,
                     ),
+                    operatingExceptions,
                 );
                 if (!candidate) continue;
                 selectedCandidate = candidate;
@@ -770,6 +769,8 @@ export function generateShifts(
     minimumScheduledMinutesPerDay = DEFAULT_MINIMUM_SCHEDULED_MINUTES_PER_DAY,
     maximumScheduledMinutesPerDay = DEFAULT_MAXIMUM_SCHEDULED_MINUTES_PER_DAY,
     breakPolicy: BreakPolicy = DEFAULT_BREAK_POLICY,
+    operatingExceptions: readonly BusinessOperatingException[] = [],
+    calendarEvents: readonly BusinessCalendarEvent[] = [],
 ): GenerationResult {
     resetShiftIdCounter();
 
@@ -778,21 +779,20 @@ export function generateShifts(
     const generated: Shift[] = [];
     const protectedDates = protectedWeekendDates(
         active, blockedPeriods, storeHours, year, month, softRules,
+        operatingExceptions,
     );
     const monthlyTargets = new Map(active.map((employee) => [
         employee.id,
         getAdjustedMonthlyTargetMinutes(employee, vacations, year, month),
     ]));
 
-    const openDays = getOpenOperatingDays(storeHours);
-    for (const weekStart of getWeekStartsForMonth(year, month, openDays)) {
-        const lastOpenDayOffset = Math.max(
-            ...openDays.map((day) => (day + 6) % 7),
-        );
-        const weekEnd = addDays(weekStart, lastOpenDayOffset);
-        const dates = datesInPlanningWeek(
-            weekStart, year, month, openDays,
-        );
+    for (const weekStart of getCalendarWeekStartsForMonth(year, month)) {
+        if (calendarEvents.some((event) => event.classification === "public-holiday" &&
+            event.date >= weekStart && event.date <= addDays(weekStart, 6))) continue;
+        const weekEnd = addDays(weekStart, 6);
+        const dates = Array.from({ length: 7 }, (_, offset) => addDays(weekStart, offset))
+            .filter((date) => date.slice(0, 7) === `${year}-${String(month).padStart(2, "0")}` &&
+                getOperatingHoursForDate(storeHours, date, operatingExceptions));
         const weeklyTargets = new Map(active.map((employee) => [
             employee.id,
             getAdjustedWeeklyTargetMinutes(employee, vacations, weekStart, weekEnd),
@@ -800,13 +800,12 @@ export function generateShifts(
 
         for (const date of dates) {
             const dayOfWeek = getDayOfWeek(date);
-            if (!openDays.some((day) => day === dayOfWeek)) continue;
-
             while (true) {
                 const allShifts = [...existingShifts, ...generated];
                 const gaps = coverageGaps(
                     active, blockedPeriods, storeHours, allShifts, date, year, month,
                     minimumScheduledMinutesPerDay, maximumScheduledMinutesPerDay,
+                    operatingExceptions,
                 );
                 if (gaps.length === 0) break;
                 if (extendShiftForSmallCoverageGap(
@@ -825,6 +824,7 @@ export function generateShifts(
                     minimumScheduledMinutesPerDay,
                     maximumScheduledMinutesPerDay,
                     breakPolicy,
+                    operatingExceptions,
                 )) continue;
 
                 const candidates = active.flatMap((employee): ShiftCandidate[] => {
@@ -868,13 +868,14 @@ export function generateShifts(
                         remainingEmployeeScheduledMinutesForDate(
                             employee, allShifts, date, maximumScheduledMinutesPerDay,
                         ),
+                        operatingExceptions,
                     );
                     return candidate ? [{
                         ...candidate,
                         softRuleProtected: protectedDates.get(employee.id)?.has(date) ?? false,
                     }] : [];
                 }).sort((left, right) =>
-                    compareCoverageCandidates(left, right, gaps, storeHours),
+                    compareCoverageCandidates(left, right, gaps, storeHours, operatingExceptions),
                 );
 
                 const selected = candidates[0];
@@ -903,6 +904,7 @@ export function generateShifts(
             maximumScheduledMinutesPerDay,
             breakPolicy,
             (date) => nextShiftId(Number(date.slice(0, 4)), Number(date.slice(5, 7))),
+            operatingExceptions,
         );
     }
 
@@ -921,13 +923,14 @@ export function generateShiftsForWeek(
     minimumScheduledMinutesPerDay = DEFAULT_MINIMUM_SCHEDULED_MINUTES_PER_DAY,
     maximumScheduledMinutesPerDay = DEFAULT_MAXIMUM_SCHEDULED_MINUTES_PER_DAY,
     breakPolicy: BreakPolicy = DEFAULT_BREAK_POLICY,
+    operatingExceptions: readonly BusinessOperatingException[] = [],
 ): GenerationResult {
     resetShiftIdCounter();
     const active = activeEmployees(employees);
     const blockedPeriods = [...vacations, ...sicknesses];
     const generated: Shift[] = [];
-    const openDays = getOpenOperatingDays(storeHours);
-    const dates = datesInCompletePlanningWeek(weekStart, openDays);
+    const dates = Array.from({ length: 7 }, (_, offset) => addDays(weekStart, offset))
+        .filter((date) => getOperatingHoursForDate(storeHours, date, operatingExceptions));
     if (dates.length === 0) return { shifts: [] };
     const weekEnd = addDays(weekStart, 6);
     const weeklyTargets = new Map(active.map((employee) => [
@@ -942,6 +945,7 @@ export function generateShiftsForWeek(
         const [year, month] = period.split("-").map(Number);
         for (const [employeeId, protectedForMonth] of protectedWeekendDates(
             active, blockedPeriods, storeHours, year, month, softRules,
+            operatingExceptions,
         )) {
             const protectedForEmployee = protectedDates.get(employeeId) ?? new Set<string>();
             protectedForMonth.forEach((date) => protectedForEmployee.add(date));
@@ -958,6 +962,7 @@ export function generateShiftsForWeek(
             const gaps = coverageGaps(
                 active, blockedPeriods, storeHours, allShifts, date, contextYear, contextMonth,
                 minimumScheduledMinutesPerDay, maximumScheduledMinutesPerDay,
+                operatingExceptions,
             );
             if (gaps.length === 0) break;
             if (extendShiftForSmallCoverageGap(
@@ -966,6 +971,7 @@ export function generateShiftsForWeek(
                 minimumScheduledMinutesPerDay,
                 maximumScheduledMinutesPerDay,
                 breakPolicy,
+                operatingExceptions,
             )) continue;
 
             const candidates = active.flatMap((employee): ShiftCandidate[] => {
@@ -995,12 +1001,15 @@ export function generateShiftsForWeek(
                     remainingEmployeeScheduledMinutesForDate(
                         employee, allShifts, date, maximumScheduledMinutesPerDay,
                     ),
+                    operatingExceptions,
                 );
                 return candidate ? [{
                     ...candidate,
                     softRuleProtected: protectedDates.get(employee.id)?.has(date) ?? false,
                 }] : [];
-            }).sort((left, right) => compareCoverageCandidates(left, right, gaps, storeHours));
+            }).sort((left, right) => compareCoverageCandidates(
+                left, right, gaps, storeHours, operatingExceptions,
+            ));
 
             const selected = candidates[0];
             if (!selected) break;
@@ -1018,6 +1027,7 @@ export function generateShiftsForWeek(
         maximumScheduledMinutesPerDay,
         breakPolicy,
         () => nextWeeklyShiftId(weekStart),
+        operatingExceptions,
     );
     return { shifts: generated };
 }

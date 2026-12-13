@@ -8,6 +8,7 @@
 - [Business scheduling policy](SCHEDULING_AUTOMATION.md)
 - [Employee overtime](EMPLOYEE_OVERTIME.md)
 - [Break policy](BREAK_POLICY.md)
+- [Business calendar](architecture/BUSINESS_CALENDAR.md)
 
 ## Follow-up integrity work
 

@@ -8,6 +8,8 @@ import {
 } from "../services/schedulingPolicyService";
 import { cloneBreakPolicy, isValidBreakPolicy } from "../services/breakPolicyService";
 import type {
+    BusinessCalendarEvent,
+    BusinessOperatingException,
     Employee,
     EmployeeAvailability,
     Shift,
@@ -24,6 +26,8 @@ export interface CanonicalWorkspaceRows {
     readonly vacations: unknown;
     readonly sicknesses: unknown;
     readonly settings: unknown;
+    readonly calendarEvents: unknown;
+    readonly operatingExceptions: unknown;
 }
 
 export function mapCanonicalWorkspaceRows(
@@ -49,6 +53,13 @@ export function mapCanonicalWorkspaceRows(
         .map((row, index) => mapSickness(businessId, row, index));
     ensureUnique(sicknesses.map(({ id }) => id), "sicknesses");
     ensureEmployeeReferences(sicknesses, employeeIds, "sicknesses");
+    const calendarEvents = requireArray(rows.calendarEvents, "business_calendar_events")
+        .map((row, index) => mapCalendarEvent(businessId, row, index));
+    ensureUnique(calendarEvents.map(({ id }) => id), "business_calendar_events");
+    const operatingExceptions = requireArray(rows.operatingExceptions, "business_operating_exceptions")
+        .map((row, index) => mapOperatingException(businessId, row, index));
+    ensureUnique(operatingExceptions.map(({ id }) => id), "business_operating_exceptions");
+    ensureUnique(operatingExceptions.map(({ date }) => date), "business_operating_exceptions dates");
 
     const settings = requireRecord(rows.settings, "business_settings");
     requireBusinessScope(businessId, settings, "business_settings");
@@ -84,6 +95,8 @@ export function mapCanonicalWorkspaceRows(
         shifts,
         vacations,
         sicknesses,
+        calendarEvents,
+        operatingExceptions,
         settings: {
             storeHours: structuredClone(settings.store_hours),
             softRules: structuredClone(settings.soft_rules),
@@ -92,6 +105,43 @@ export function mapCanonicalWorkspaceRows(
             breakPolicy: cloneBreakPolicy(settings.break_policy),
         },
     };
+}
+
+function mapCalendarEvent(
+    businessId: string,
+    value: unknown,
+    index: number,
+): BusinessCalendarEvent {
+    const path = `business_calendar_events[${index}]`;
+    const row = requireRecord(value, path);
+    requireBusinessScope(businessId, row, path);
+    if (!isNonEmptyString(row.id) || !isDateKey(row.event_date) || !isNonEmptyString(row.name) ||
+        (row.classification !== "public-holiday" && row.classification !== "business-event")) {
+        fail(`${path} is invalid`);
+    }
+    return { id: row.id, date: row.event_date, name: row.name.trim(), classification: row.classification };
+}
+
+function mapOperatingException(
+    businessId: string,
+    value: unknown,
+    index: number,
+): BusinessOperatingException {
+    const path = `business_operating_exceptions[${index}]`;
+    const row = requireRecord(value, path);
+    requireBusinessScope(businessId, row, path);
+    if (!isNonEmptyString(row.id) || !isDateKey(row.exception_date) ||
+        (row.operating_status !== "standard" && row.operating_status !== "closed" &&
+            row.operating_status !== "custom")) fail(`${path} is invalid`);
+    if (row.operating_status === "custom") {
+        if (typeof row.open_time !== "string" || typeof row.close_time !== "string" ||
+            !isValidTime(row.open_time.slice(0, 5)) || !isValidTime(row.close_time.slice(0, 5)) ||
+            row.open_time >= row.close_time) fail(`${path} has invalid custom hours`);
+        return { id: row.id, date: row.exception_date, status: "custom",
+            openTime: row.open_time.slice(0, 5), closeTime: row.close_time.slice(0, 5) };
+    }
+    if (row.open_time !== null || row.close_time !== null) fail(`${path} must not contain hours`);
+    return { id: row.id, date: row.exception_date, status: row.operating_status };
 }
 
 function mapWorkspace(businessId: string, value: unknown): CrewWorkspaceData["workspace"] {

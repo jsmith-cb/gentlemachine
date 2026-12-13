@@ -479,4 +479,48 @@ describe("weekly employee drag-to-create", () => {
             projectedShortfallMinutes: 0,
         });
     });
+
+    it("suppresses contractual recommendations while holiday entitlement is unresolved", () => {
+        const state = createInitialPlannerState([
+            { id: "scheduled", employeeId: "a", date: "2026-10-12", start: "10:30", end: "15:30" },
+        ]);
+        state.employees = [{
+            ...state.employees[0]!, weeklyTargetMinutes: 20 * 60, maxDaysPerWeek: 5,
+            availability: { days: [1, 2, 3, 4, 5, 6], earliestStart: "10:30", latestEnd: "20:30" },
+        }];
+        state.calendarEvents = [{
+            id: "holiday", date: "2026-10-14", name: "Public holiday",
+            classification: "public-holiday",
+        }];
+
+        const balance = getWeeklyEmployeeSchedulingBalance(state, "a", "2026-10-12");
+
+        expect(balance).toMatchObject({
+            scheduledMinutes: 5 * 60,
+            contractualGuidanceAvailable: false,
+            suggestedShiftMinutes: 0,
+            plannedWorkingDays: 0,
+            plannedShiftBlocks: 0,
+            projectedShortfallMinutes: 0,
+            automationUnavailableReason: expect.stringContaining("holiday entitlement"),
+        });
+        expect(proposeEmployeeShiftForDay(state, "a", "2026-10-13", () => "holiday"))
+            .toMatchObject({ valid: false, message: expect.stringContaining("holiday entitlement") });
+    });
+
+    it("retains contractual recommendations in ordinary weeks", () => {
+        const state = createInitialPlannerState([]);
+        state.employees = [{
+            ...state.employees[0]!, weeklyTargetMinutes: 20 * 60, maxDaysPerWeek: 5,
+            availability: { days: [1, 2, 3, 4, 5, 6], earliestStart: "10:30", latestEnd: "20:30" },
+        }];
+
+        expect(getWeeklyEmployeeSchedulingBalance(state, "a", "2026-10-12"))
+            .toMatchObject({
+                contractualGuidanceAvailable: true,
+                remainingMinutes: 20 * 60,
+                suggestedShiftMinutes: 6 * 60 + 30,
+                projectedShortfallMinutes: 0,
+            });
+    });
 });

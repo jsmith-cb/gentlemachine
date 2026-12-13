@@ -8,6 +8,11 @@ import {
 import { cloneBreakPolicy, isValidBreakPolicy } from "../services/breakPolicyService";
 import { isValidVacationPeriod } from "../services/vacationService";
 import type { Employee, Shift, VacationPeriod } from "../types/planning";
+import type { BusinessCalendarEvent, BusinessOperatingException } from "../types/planning";
+import {
+    isValidBusinessCalendarEvent,
+    isValidBusinessOperatingException,
+} from "../services/storeHoursService";
 import type { CrewBusinessSettings } from "./CrewRepository";
 import { CrewRepositoryError } from "./CrewRepository";
 
@@ -90,6 +95,28 @@ export function settingsToRow(
         maximum_scheduled_minutes_per_day: settings.maximumScheduledMinutesPerDay,
         break_policy: cloneBreakPolicy(settings.breakPolicy),
     };
+}
+
+export function calendarEventToRow(
+    businessId: string,
+    event: BusinessCalendarEvent,
+): Record<string, unknown> {
+    if (!isUuid(event.id) || !isValidBusinessCalendarEvent(event)) invalid("business calendar event");
+    return { business_id: businessId, id: event.id, event_date: event.date,
+        name: event.name.trim(), classification: event.classification };
+}
+
+export function operatingExceptionToRow(
+    businessId: string,
+    exception: BusinessOperatingException,
+): Record<string, unknown> {
+    if (!isUuid(exception.id) || !isValidBusinessOperatingException(exception)) {
+        invalid("business operating exception");
+    }
+    return { business_id: businessId, id: exception.id, exception_date: exception.date,
+        operating_status: exception.status,
+        open_time: exception.status === "custom" ? exception.openTime : null,
+        close_time: exception.status === "custom" ? exception.closeTime : null };
 }
 
 function isValidAvailability(value: Employee["availability"]): boolean {

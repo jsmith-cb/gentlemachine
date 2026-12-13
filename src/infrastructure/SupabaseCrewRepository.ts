@@ -11,8 +11,10 @@ import {
     settingsToRow,
     shiftToReplacementRow,
     vacationToRow,
+    calendarEventToRow,
+    operatingExceptionToRow,
 } from "../repositories/crewRowWriters";
-import type { Employee, Shift, VacationPeriod } from "../types/planning";
+import type { BusinessCalendarEvent, BusinessOperatingException, Employee, Shift, VacationPeriod } from "../types/planning";
 
 export class SupabaseCrewRepository implements CrewRepository {
     constructor(
@@ -22,7 +24,7 @@ export class SupabaseCrewRepository implements CrewRepository {
 
     async loadWorkspace(): Promise<CrewWorkspaceData> {
         try {
-            const [business, employees, shifts, vacations, sicknesses, settings] = await Promise.all([
+            const [business, employees, shifts, vacations, sicknesses, settings, calendarEvents, operatingExceptions] = await Promise.all([
                 this.client.from("businesses")
                     .select("id, name")
                     .eq("id", this.businessId)
@@ -49,6 +51,12 @@ export class SupabaseCrewRepository implements CrewRepository {
                     .select("business_id, store_hours, soft_rules, minimum_scheduled_minutes_per_day, maximum_scheduled_minutes_per_day, break_policy")
                     .eq("business_id", this.businessId)
                     .maybeSingle(),
+                this.client.from("business_calendar_events")
+                    .select("id, business_id, event_date, name, classification")
+                    .eq("business_id", this.businessId).order("event_date").order("name"),
+                this.client.from("business_operating_exceptions")
+                    .select("id, business_id, exception_date, operating_status, open_time, close_time")
+                    .eq("business_id", this.businessId).order("exception_date"),
             ]);
 
             assertQuerySucceeded(business.error, "load the business workspace");
@@ -57,6 +65,8 @@ export class SupabaseCrewRepository implements CrewRepository {
             assertQuerySucceeded(vacations.error, "load vacations");
             assertQuerySucceeded(sicknesses.error, "load sickness");
             assertQuerySucceeded(settings.error, "load business settings");
+            assertQuerySucceeded(calendarEvents.error, "load business calendar events");
+            assertQuerySucceeded(operatingExceptions.error, "load business operating exceptions");
             if (!business.data) throw new CrewRepositoryError("The authorized business workspace could not be loaded.");
             if (!settings.data) {
                 throw new CrewRepositoryError("The canonical workspace is incomplete because Business Settings are missing.");
@@ -69,6 +79,8 @@ export class SupabaseCrewRepository implements CrewRepository {
                 vacations: vacations.data,
                 sicknesses: sicknesses.data,
                 settings: settings.data,
+                calendarEvents: calendarEvents.data,
+                operatingExceptions: operatingExceptions.data,
             });
         } catch (error) {
             throw asRepositoryError("Could not load the canonical Crew workspace.", error);
@@ -132,6 +144,31 @@ export class SupabaseCrewRepository implements CrewRepository {
         } catch (error) {
             throw asRepositoryError("Business Settings could not be saved.", error);
         }
+    }
+
+
+    async saveCalendarEvent(event: BusinessCalendarEvent): Promise<void> {
+        const { error } = await this.client.from("business_calendar_events")
+            .upsert(calendarEventToRow(this.businessId, event), { onConflict: "id" });
+        assertQuerySucceeded(error, "save the business calendar event");
+    }
+
+    async deleteCalendarEvent(eventId: string): Promise<void> {
+        const { error } = await this.client.from("business_calendar_events").delete()
+            .eq("business_id", this.businessId).eq("id", eventId);
+        assertQuerySucceeded(error, "delete the business calendar event");
+    }
+
+    async saveOperatingException(exception: BusinessOperatingException): Promise<void> {
+        const { error } = await this.client.from("business_operating_exceptions")
+            .upsert(operatingExceptionToRow(this.businessId, exception), { onConflict: "id" });
+        assertQuerySucceeded(error, "save the business operating exception");
+    }
+
+    async deleteOperatingException(exceptionId: string): Promise<void> {
+        const { error } = await this.client.from("business_operating_exceptions").delete()
+            .eq("business_id", this.businessId).eq("id", exceptionId);
+        assertQuerySucceeded(error, "delete the business operating exception");
     }
 }
 

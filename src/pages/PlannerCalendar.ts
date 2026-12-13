@@ -8,8 +8,10 @@ import { employeeFullName } from "../services/employeeIdentity";
 import { vacationEmployeesOnDate } from "../services/vacationService";
 import { renderDayPlanningModal } from "./DayPlanningModal";
 import {
-    getOpenOperatingDays,
+    getCalendarEventsForDate,
     getOperatingHoursForDate,
+    getVisibleDatesForWeek,
+    weekContainsUnresolvedPublicHoliday,
 } from "../services/storeHoursService";
 import { getCalendarWeekStartsForMonth, getWeekStartDate } from "../services/hoursService";
 import { renderWeeklyWorkspace } from "./WeeklyWorkspace";
@@ -68,7 +70,12 @@ export function renderPlannerCalendar(
     } | null = null,
     pendingWeekDelete: { weekStart: string; error: string | null } | null = null,
 ): string {
-    const openDays = getOpenOperatingDays(state.storeHours);
+    const weekStarts = getCalendarWeekStartsForMonth(state.selectedYear, state.selectedMonth);
+    const visibleWeekdays = [...new Set(weekStarts.flatMap((weekStart) =>
+        getVisibleDatesForWeek(
+            state.storeHours, state.operatingExceptions, state.calendarEvents, weekStart,
+        ).map((date) => new Date(`${date}T00:00:00Z`).getUTCDay()),
+    ))].sort((left, right) => ((left + 6) % 7) - ((right + 6) % 7));
     const openRanges = state.storeHours.days.filter((day) => day.isOpen)
         .map((day) => `${day.openTime}–${day.closeTime}`);
     const hoursSummary = new Set(openRanges).size === 1
@@ -106,12 +113,12 @@ export function renderPlannerCalendar(
         </div>
 
         <div class="calendar-scroll">
-            <div class="calendar" style="--calendar-columns:${openDays.length}">
+            <div class="calendar" style="--calendar-columns:${visibleWeekdays.length}">
                 ${workingChanges.dirty ? renderCalendarWorkingState(
                     workingChanges.hardErrorCount, workingChanges.feedback ?? null,
                 ) : ""}
                 <div class="calendar-weekdays">
-                    ${openDays.map(
+                    ${visibleWeekdays.map(
                         (day) => `
                             <div class="weekday-label">
                                 ${DAY_LABELS[day]}
@@ -133,7 +140,8 @@ export function renderPlannerCalendar(
             weeklyInteraction?.dropFeedback ?? null,
             {
                 canGenerate: !selectedWeekDirty && !state.shifts.some(({ date }) =>
-                    date >= selectedWeekStart && date <= addDays(selectedWeekStart, 6)),
+                    date >= selectedWeekStart && date <= addDays(selectedWeekStart, 6)) &&
+                    !weekContainsUnresolvedPublicHoliday(state.calendarEvents, selectedWeekStart),
                 dirty: selectedWeekDirty,
                 hardErrorCount: selectedWeekHardErrors,
                 feedback: weeklyInteraction?.generationFeedback ?? null,
@@ -282,9 +290,13 @@ function renderCalendarDays(
     selection: CalendarSelection,
     canDeleteShift: boolean,
 ): string {
-    const openDays = getOpenOperatingDays(state.storeHours);
-    if (openDays.length === 0) return "";
     const weekStarts = getCalendarWeekStartsForMonth(state.selectedYear, state.selectedMonth);
+    const visibleWeekdays = [...new Set(weekStarts.flatMap((weekStart) =>
+        getVisibleDatesForWeek(
+            state.storeHours, state.operatingExceptions, state.calendarEvents, weekStart,
+        ).map((date) => new Date(`${date}T00:00:00Z`).getUTCDay()),
+    ))].sort((left, right) => ((left + 6) % 7) - ((right + 6) % 7));
+    if (visibleWeekdays.length === 0) return "";
 
     return weekStarts.map((weekStart) => {
         const activeEmployeeIds = new Set(state.employees
@@ -293,10 +305,16 @@ function renderCalendarDays(
         const summaries = weekSummaries.filter((summary) =>
             summary.weekStart === weekStart && activeEmployeeIds.has(summary.employeeId));
         return `
-            ${renderCalendarWeekHeader(weekStart, summaries, selection)}
-            ${openDays.map((weekday) => {
+            ${renderCalendarWeekHeader(
+                weekStart, summaries, selection,
+                weekContainsUnresolvedPublicHoliday(state.calendarEvents, weekStart),
+            )}
+            ${visibleWeekdays.map((weekday) => {
                 const date = dateForWeekday(weekStart, weekday);
-                if (!getOperatingHoursForDate(state.storeHours, date)) {
+                const visibleDates = getVisibleDatesForWeek(
+                    state.storeHours, state.operatingExceptions, state.calendarEvents, weekStart,
+                );
+                if (!visibleDates.includes(date)) {
                     return `<div class="calendar-day calendar-day--placeholder" aria-hidden="true"></div>`;
                 }
                 return renderCalendarDay(state, date, editorMode,
@@ -310,6 +328,7 @@ function renderCalendarWeekHeader(
     weekStart: string,
     summaries: EmployeeWeekSummary[],
     selection: CalendarSelection,
+    unresolvedHoliday: boolean,
 ): string {
     const weekEnd = addDays(weekStart, 6);
     const selected = selection?.type === "week" && selection.weekStart === weekStart;
@@ -326,7 +345,7 @@ function renderCalendarWeekHeader(
                 </button>
             </div>
             <div class="calendar-week-health" aria-label="Weekly employee hours health">
-                ${balances.length === 0 ? `<span class="week-health week-health--clear">On target</span>` : `
+                ${unresolvedHoliday ? `<span class="week-health week-health--under">Holiday entitlement pending</span>` : balances.length === 0 ? `<span class="week-health week-health--clear">On target</span>` : `
                     ${balances.filter(({ differenceMinutes }) => differenceMinutes < 0).length ? `<span class="week-health week-health--under">${balances.filter(({ differenceMinutes }) => differenceMinutes < 0).length} under</span>` : ""}
                     ${balances.filter(({ differenceMinutes }) => differenceMinutes > 0).length ? `<span class="week-health week-health--over">${balances.filter(({ differenceMinutes }) => differenceMinutes > 0).length} over</span>` : ""}
                 `}
@@ -356,6 +375,10 @@ function renderCalendarDay(
     const shifts = state.shifts
         .filter((shift) => shift.date === dateKey)
         .sort((left, right) => left.start.localeCompare(right.start));
+    const events = getCalendarEventsForDate(state.calendarEvents, dateKey);
+    const operating = getOperatingHoursForDate(
+        state.storeHours, dateKey, state.operatingExceptions,
+    );
     const vacationEmployees = vacationEmployeesOnDate(state.vacations, dateKey)
         .map((employeeId) => state.employees.find((employee) => employee.id === employeeId))
         .filter((employee) => employee !== undefined)
@@ -388,6 +411,8 @@ function renderCalendarDay(
             </div>` : ""}
 
             <div class="calendar-day-content">
+                ${events.map((event) => `<span class="calendar-event calendar-event--${event.classification}">${escapeHtml(event.name)}</span>`).join("")}
+                ${operating ? "" : `<span class="calendar-closed">Closed</span>`}
                 ${vacationEmployees.map((employee) => `
                     <span class="calendar-vacation" title="${escapeHtml(employeeFullName(employee))} on vacation">
                         ${escapeHtml(employeeFullName(employee))} · Vacation
@@ -447,7 +472,9 @@ function renderDuplicateDestination(state: PlannerState, destination: Exclude<Du
     const prefix = `${state.selectedYear}-${String(state.selectedMonth).padStart(2, "0")}-`;
     const dates = Array.from({ length: new Date(state.selectedYear, state.selectedMonth, 0).getDate() }, (_, index) =>
         `${prefix}${String(index + 1).padStart(2, "0")}`,
-    ).filter((date) => getOperatingHoursForDate(state.storeHours, date));
+    ).filter((date) => getOperatingHoursForDate(
+        state.storeHours, date, state.operatingExceptions,
+    ));
     const weeks = [...new Set(dates.map(getWeekStartDate))];
     const title = destination.type === "shift" ? "Copy shift" : destination.type === "day" ? "Duplicate day" : "Duplicate week";
     return `<dialog class="crew-dialog duplicate-destination-dialog" data-duplicate-dialog open>

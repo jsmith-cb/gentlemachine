@@ -66,7 +66,9 @@ export function getStaffingProfileForDates(
     dates: readonly string[],
 ): StaffingProfile {
     const daily = dates.flatMap((date): DailyStaffingProfile[] => {
-        const operating = getOperatingHoursForDate(state.storeHours, date);
+        const operating = getOperatingHoursForDate(
+            state.storeHours, date, state.operatingExceptions,
+        );
         if (!operating) return [];
         const open = timeToMinutes(operating.open);
         const close = timeToMinutes(operating.close);
@@ -125,7 +127,9 @@ export function getCoverageAssessmentForDates(
     dates: readonly string[],
 ): CoverageAssessment {
     const daily = dates.flatMap((date): DailyCoverageAssessment[] => {
-        const operating = getOperatingHoursForDate(state.storeHours, date);
+        const operating = getOperatingHoursForDate(
+            state.storeHours, date, state.operatingExceptions,
+        );
         if (!operating) return [];
         const requiredStaffMinutes = timeToMinutes(operating.close) - timeToMinutes(operating.open);
         const shortfallStaffMinutes = getCoverageGapsForDate(state, date)
@@ -184,7 +188,7 @@ export function getCoverageGapsForMonth(
                 day,
             );
 
-        if (!getOperatingHoursForDate(state.storeHours, date)) continue;
+        if (!getOperatingHoursForDate(state.storeHours, date, state.operatingExceptions)) continue;
 
         gaps.push(
             ...getCoverageGapsForDate(
@@ -201,7 +205,9 @@ export function getCoverageGapsForDate(
     state: PlannerState,
     date: string,
 ): CoverageGap[] {
-    const operating = getOperatingHoursForDate(state.storeHours, date);
+    const operating = getOperatingHoursForDate(
+        state.storeHours, date, state.operatingExceptions,
+    );
     if (!operating) return [];
     const storeOpen = timeToMinutes(operating.open);
     const storeClose = timeToMinutes(operating.close);

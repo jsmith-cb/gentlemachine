@@ -4,6 +4,7 @@ import type {
     CrewWorkspaceData,
 } from "../repositories/CrewRepository";
 import type { Employee, Shift, VacationPeriod } from "../types/planning";
+import type { BusinessCalendarEvent, BusinessOperatingException } from "../types/planning";
 
 export type CrewApplicationStoreState =
     | { readonly status: "idle" }
@@ -118,6 +119,44 @@ export class CrewApplicationStore {
         await this.persist(async () => {
             await this.repository.saveBusinessSettings(replacement);
             return (data) => ({ ...data, settings: replacement });
+        });
+    }
+
+    async saveCalendarEvent(event: BusinessCalendarEvent): Promise<void> {
+        const replacement = structuredClone(event);
+        await this.persist(async () => {
+            await this.repository.saveCalendarEvent(replacement);
+            return (data) => ({ ...data,
+                calendarEvents: upsertById(data.calendarEvents, replacement)
+                    .sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name)) });
+        });
+    }
+
+    async deleteCalendarEvent(eventId: string): Promise<void> {
+        await this.persist(async () => {
+            await this.repository.deleteCalendarEvent(eventId);
+            return (data) => ({ ...data,
+                calendarEvents: data.calendarEvents.filter(({ id }) => id !== eventId) });
+        });
+    }
+
+    async saveOperatingException(exception: BusinessOperatingException): Promise<void> {
+        const replacement = structuredClone(exception);
+        await this.persist(async () => {
+            await this.repository.saveOperatingException(replacement);
+            return (data) => ({ ...data, operatingExceptions: [
+                ...data.operatingExceptions.filter(({ id, date }) =>
+                    id !== replacement.id && date !== replacement.date),
+                replacement,
+            ].sort((a, b) => a.date.localeCompare(b.date)) });
+        });
+    }
+
+    async deleteOperatingException(exceptionId: string): Promise<void> {
+        await this.persist(async () => {
+            await this.repository.deleteOperatingException(exceptionId);
+            return (data) => ({ ...data,
+                operatingExceptions: data.operatingExceptions.filter(({ id }) => id !== exceptionId) });
         });
     }
 

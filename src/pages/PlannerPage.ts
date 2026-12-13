@@ -33,6 +33,10 @@ import { duplicateDayToDates,duplicateShiftToDate,duplicateWeekToWeek } from "..
 import { proposeEmployeeShiftForDay } from "../services/weeklyPlanningService";
 import { confirmDiscardUnsavedChanges, type PageChangeGuard } from "../components/UnsavedChanges";
 import { getShiftBreakMinutes } from "../services/breakPolicyService";
+import {
+    getOperatingHoursForDate,
+    weekContainsUnresolvedPublicHoliday,
+} from "../services/storeHoursService";
 
 const MONTH_NAMES = [
     "January",
@@ -49,7 +53,7 @@ const MONTH_NAMES = [
     "December",
 ] as const;
 
-export type DraftGenerationOutcome = "blocked" | "no-result" | "generated";
+export type DraftGenerationOutcome = "blocked" | "unresolved-holiday" | "no-result" | "generated";
 
 function updateWeeklyShiftBreakIndicator(
     shiftBlock: HTMLElement,
@@ -90,6 +94,9 @@ export function generateDraftForEmptyPlanningWeek(state: PlannerState, weekStart
     if (planningWeekHasShifts(state, weekStart)) {
         return { state, outcome: "blocked" };
     }
+    if (weekContainsUnresolvedPublicHoliday(state.calendarEvents, weekStart)) {
+        return { state, outcome: "unresolved-holiday" };
+    }
 
     const { shifts } = generateShiftsForWeek(
         state.employees,
@@ -102,6 +109,7 @@ export function generateDraftForEmptyPlanningWeek(state: PlannerState, weekStart
         state.minimumScheduledMinutesPerDay,
         state.maximumScheduledMinutesPerDay,
         state.breakPolicy,
+        state.operatingExceptions,
     );
 
     if (shifts.length === 0) {
@@ -219,6 +227,8 @@ export function renderPlannerPage(
         canonical.settings.minimumScheduledMinutesPerDay,
         canonical.settings.maximumScheduledMinutesPerDay,
         canonical.settings.breakPolicy,
+        [...canonical.calendarEvents],
+        [...canonical.operatingExceptions],
     );
 
     let editorMode:
@@ -639,6 +649,11 @@ export function renderPlannerPage(
                     weekStart,
                     message: "No shifts could be created. Review team availability, time off, and target hours.",
                 };
+            } else if (result.outcome === "unresolved-holiday") {
+                weeklyGenerationFeedback = {
+                    weekStart,
+                    message: "Automatic generation is unavailable because this week contains a public holiday with unresolved contractual entitlement. You can continue planning manually.",
+                };
             }
             render();
         });
@@ -962,10 +977,10 @@ export function renderPlannerPage(
         });
     }
 
-    function openDatesInMonth():string[]{const prefix=`${state.selectedYear}-${String(state.selectedMonth).padStart(2,"0")}-`;return Array.from({length:new Date(state.selectedYear,state.selectedMonth,0).getDate()},(_,index)=>`${prefix}${String(index+1).padStart(2,"0")}`).filter(date=>state.storeHours.days.some(day=>day.dayOfWeek===new Date(`${date}T00:00:00`).getDay()&&day.isOpen));}
+    function openDatesInMonth():string[]{const prefix=`${state.selectedYear}-${String(state.selectedMonth).padStart(2,"0")}-`;return Array.from({length:new Date(state.selectedYear,state.selectedMonth,0).getDate()},(_,index)=>`${prefix}${String(index+1).padStart(2,"0")}`).filter(date=>getOperatingHoursForDate(state.storeHours,date,state.operatingExceptions));}
     function weekStartsInMonth():string[]{return [...new Set(openDatesInMonth().map(date=>{const parsed=new Date(`${date}T00:00:00Z`);const offset=(parsed.getUTCDay()+6)%7;return addDays(date,-offset);}))].sort();}
     function openDatesInWeek(date:string):string[]{const parsed=new Date(`${date}T00:00:00Z`);const start=addDays(date,-((parsed.getUTCDay()+6)%7));return Array.from({length:7},(_,index)=>addDays(start,index)).filter(candidate=>openDatesInMonth().includes(candidate));}
-    function nextOpenDate(date:string):string{for(let offset=1;offset<=14;offset+=1){const candidate=addDays(date,offset);const weekday=new Date(`${candidate}T00:00:00`).getDay();if(state.storeHours.days.some(day=>day.dayOfWeek===weekday&&day.isOpen))return candidate;}return date;}
+    function nextOpenDate(date:string):string{for(let offset=1;offset<=14;offset+=1){const candidate=addDays(date,offset);if(getOperatingHoursForDate(state.storeHours,candidate,state.operatingExceptions))return candidate;}return date;}
     function addDays(date:string,days:number):string{const [year,month,day]=date.split("-").map(Number);return new Date(Date.UTC(year,month-1,day+days)).toISOString().slice(0,10);}
 
     function attachPlanningAssistantListeners(): void {

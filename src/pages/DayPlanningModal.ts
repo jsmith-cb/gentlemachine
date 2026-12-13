@@ -31,7 +31,7 @@ function dateLabel(date: string): string {
 }
 
 export function renderDayPlanningModal(state: PlannerState, date: string): string {
-    const operating = getOperatingHoursForDate(state.storeHours, date);
+    const operating = getOperatingHoursForDate(state.storeHours, date, state.operatingExceptions);
     return `
         <dialog class="day-planner-dialog" id="day-planner-dialog" aria-labelledby="day-planner-title">
             <div class="day-planner-header">
@@ -53,7 +53,7 @@ export function attachDayPlanningModal(
     onSave: (upserts: Shift[], deletions: string[]) => Promise<void>,
     onClose: () => void,
 ): void {
-    const operating = getOperatingHoursForDate(state.storeHours, date);
+    const operating = getOperatingHoursForDate(state.storeHours, date, state.operatingExceptions);
     if (!operating) return;
     const storeOpen = operating.open;
     const storeClose = operating.close;

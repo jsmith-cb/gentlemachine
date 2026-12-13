@@ -8,15 +8,11 @@ import {
     getAdjustedWeeklyTargetMinutes,
     getShiftDurationMinutes,
 } from "./hoursService";
-import { getOpenOperatingDays } from "./storeHoursService";
+import { getVisibleDatesForWeek } from "./storeHoursService";
 
 function addDays(date: string, days: number): string {
     const [year, month, day] = date.split("-").map(Number);
     return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
-}
-
-function dateForWeekday(weekStart: string, weekday: number): string {
-    return addDays(weekStart, weekday === 0 ? 6 : weekday - 1);
 }
 
 export function getWeeklyBusinessOverview(state: PlannerState, weekStart: string) {
@@ -46,8 +42,9 @@ export function getWeeklyBusinessOverview(state: PlannerState, weekStart: string
     const breakMinutes = weekShifts.reduce(
         (total, shift) => total + getShiftBreakMinutes(shift, state.breakPolicy), 0,
     );
-    const operatingDates = getOpenOperatingDays(state.storeHours)
-        .map((weekday) => dateForWeekday(weekStart, weekday));
+    const operatingDates = getVisibleDatesForWeek(
+        state.storeHours, state.operatingExceptions, state.calendarEvents, weekStart,
+    ).filter((date) => state.operatingExceptions.find((exception) => exception.date === date)?.status !== "closed");
 
     const coverage = getCoverageAssessmentForDates(state, operatingDates);
     const staffingProfile = getStaffingProfileForDates(state, operatingDates);

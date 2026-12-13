@@ -1,13 +1,18 @@
 import { employeeFullName } from "./employeeIdentity";
 import {
-    getDayOfWeek,
     getWeekStartDate,
     isDateInMonth,
     timeToMinutes,
 } from "./hoursService";
-import { getOpenOperatingDays } from "./storeHoursService";
+import { getVisibleDatesForWeek } from "./storeHoursService";
 
-import type { Employee, Shift, StoreHours } from "../types/planning";
+import type {
+    BusinessCalendarEvent,
+    BusinessOperatingException,
+    Employee,
+    Shift,
+    StoreHours,
+} from "../types/planning";
 
 export interface ScheduleColumn {
     date: string;
@@ -35,21 +40,8 @@ export interface ScheduleWeek {
 
 export interface ScheduleBuildOptions {
     includeBoundaryWeekShifts?: boolean;
-}
-
-function addDays(date: string, amount: number): string {
-    const [year, month, day] = date.split("-").map(Number);
-    const value = new Date(Date.UTC(year, month - 1, day + amount));
-    return [
-        value.getUTCFullYear(),
-        String(value.getUTCMonth() + 1).padStart(2, "0"),
-        String(value.getUTCDate()).padStart(2, "0"),
-    ].join("-");
-}
-
-function orderedOpenDays(openDays: readonly number[]): number[] {
-    return [...new Set(openDays)]
-        .sort((left, right) => ((left + 6) % 7) - ((right + 6) % 7));
+    calendarEvents?: readonly BusinessCalendarEvent[];
+    operatingExceptions?: readonly BusinessOperatingException[];
 }
 
 function employeeName(employeeId: string, employees: readonly Employee[]): string {
@@ -84,8 +76,8 @@ export function buildScheduleWeeks(
     storeHours: StoreHours,
     options: ScheduleBuildOptions = {},
 ): ScheduleWeek[] {
-    const operatingDays = orderedOpenDays(getOpenOperatingDays(storeHours));
-    if (operatingDays.length === 0) return [];
+    const calendarEvents = options.calendarEvents ?? [];
+    const operatingExceptions = options.operatingExceptions ?? [];
 
     const monthStart = `${year}-${String(month).padStart(2, "0")}-01`;
     const monthEndValue = new Date(Date.UTC(year, month, 0));
@@ -104,14 +96,16 @@ export function buildScheduleWeeks(
 
     const scopedShifts = shifts.filter((shift) =>
         (isDateInMonth(shift.date, year, month) || isBoundaryWeekDate(shift.date)) &&
-        operatingDays.includes(getDayOfWeek(shift.date)) &&
+        getVisibleDatesForWeek(storeHours, operatingExceptions, calendarEvents, getWeekStartDate(shift.date))
+            .includes(shift.date) &&
         (employeeId === null || shift.employeeId === employeeId),
     );
     const weekStarts = [...new Set(scopedShifts.map(({ date }) => getWeekStartDate(date)))].sort();
 
     return weekStarts.map((weekStart) => {
-        const columns = operatingDays.map((day) => {
-            const date = addDays(weekStart, (day + 6) % 7);
+        const columns = getVisibleDatesForWeek(
+            storeHours, operatingExceptions, calendarEvents, weekStart,
+        ).map((date) => {
             return {
                 date,
                 inSelectedMonth: isDateInMonth(date, year, month),

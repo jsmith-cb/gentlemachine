@@ -106,6 +106,23 @@ describe("contractual contribution validation", () => {
 });
 
 describe("business daily scheduling boundaries", () => {
+    it("blocks shifts on an exceptional closure and validates custom opening hours", () => {
+        const state = createInitialPlannerState();
+        state.operatingExceptions = [
+            { id: "closed", date: "2026-09-07", status: "closed" },
+            { id: "custom", date: "2026-09-08", status: "custom", openTime: "12:00", closeTime: "18:00" },
+        ];
+        expect(validateShift(state, {
+            id: "closed-shift", employeeId: "a", date: "2026-09-07", start: "10:30", end: "14:30",
+        })).toContainEqual(expect.objectContaining({ severity: "error", category: "shift" }));
+        expect(validateShift(state, {
+            id: "early-shift", employeeId: "a", date: "2026-09-08", start: "10:30", end: "14:30",
+        })).toContainEqual(expect.objectContaining({ severity: "error", category: "shift" }));
+        expect(validateShift(state, {
+            id: "valid-custom", employeeId: "a", date: "2026-09-08", start: "12:00", end: "16:00",
+        }).some(({ severity }) => severity === "error")).toBe(false);
+    });
+
     it("allows an eight-hour shift", () => {
         const state = createInitialPlannerState();
         const issues = validateShift(state, {

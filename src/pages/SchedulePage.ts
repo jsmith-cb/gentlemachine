@@ -173,7 +173,11 @@ export function renderSchedulePage(
             selectedMonth,
             null,
             storeHours,
-            { includeBoundaryWeekShifts: true },
+            {
+                includeBoundaryWeekShifts: true,
+                calendarEvents: canonical.calendarEvents,
+                operatingExceptions: canonical.operatingExceptions,
+            },
         );
         const scheduledEmployeeIds = teamWeeks.flatMap(({ rows }) =>
             rows.map(({ employeeId }) => employeeId));
@@ -194,7 +198,11 @@ export function renderSchedulePage(
                 selectedMonth,
                 selectedEmployeeId,
                 storeHours,
-                { includeBoundaryWeekShifts: true },
+                {
+                    includeBoundaryWeekShifts: true,
+                    calendarEvents: canonical.calendarEvents,
+                    operatingExceptions: canonical.operatingExceptions,
+                },
             )
             : teamWeeks;
         const displayedFilterEmployees = selectedEmployee &&

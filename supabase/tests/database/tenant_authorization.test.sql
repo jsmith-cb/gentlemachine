@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 
-select plan(113);
+select plan(121);
 
 select has_table('public', 'businesses', 'businesses exists');
 select has_table('public', 'business_memberships', 'business_memberships exists');
@@ -11,6 +11,16 @@ select has_table('public', 'employees', 'employees exists');
 select has_table('public', 'shifts', 'shifts exists');
 select has_table('public', 'vacations', 'vacations exists');
 select has_table('public', 'business_settings', 'business_settings exists');
+select has_table('public', 'business_calendar_events', 'business calendar events exist');
+select has_table('public', 'business_operating_exceptions', 'business operating exceptions exist');
+select has_column(
+    'public', 'business_calendar_events', 'classification',
+    'business calendar events classify public holidays independently of operating status'
+);
+select has_column(
+    'public', 'business_operating_exceptions', 'operating_status',
+    'business operating exceptions contain the authoritative date-specific status'
+);
 select has_column(
     'public', 'business_settings', 'minimum_scheduled_minutes_per_day',
     'business settings has a canonical minimum daily scheduling boundary'
@@ -192,6 +202,16 @@ values
         '{"oneWeekendOffPerMonth":false}'
     );
 
+insert into public.business_calendar_events (business_id, event_date, name, classification)
+values
+    ('20000000-0000-0000-0000-000000000001', '2026-12-25', 'Holiday A', 'public-holiday'),
+    ('20000000-0000-0000-0000-000000000002', '2026-12-25', 'Holiday B', 'public-holiday');
+
+insert into public.business_operating_exceptions (business_id, exception_date, operating_status)
+values
+    ('20000000-0000-0000-0000-000000000001', '2026-12-25', 'closed'),
+    ('20000000-0000-0000-0000-000000000002', '2026-12-25', 'closed');
+
 set local role authenticated;
 select set_config(
     'request.jwt.claim.sub',
@@ -219,6 +239,10 @@ select is(
 select is((select count(*) from public.shifts), 2::bigint, 'manager A reads only Business A shifts');
 select is((select count(*) from public.vacations), 1::bigint, 'manager A reads only Business A vacations');
 select is((select count(*) from public.business_settings), 1::bigint, 'manager A reads only Business A settings');
+select is((select count(*) from public.business_calendar_events), 1::bigint,
+    'manager A reads only Business A calendar events');
+select is((select count(*) from public.business_operating_exceptions), 1::bigint,
+    'manager A reads only Business A operating exceptions');
 select is(
     (select minimum_scheduled_minutes_per_day from public.business_settings),
     120,
@@ -622,6 +646,10 @@ select is((select count(*) from public.vacations), 0::bigint,
     'employee cannot directly read vacations');
 select is((select count(*) from public.business_settings), 0::bigint,
     'employee cannot directly read manager Settings');
+select is((select count(*) from public.business_calendar_events), 0::bigint,
+    'employee cannot directly read business calendar events');
+select is((select count(*) from public.business_operating_exceptions), 0::bigint,
+    'employee cannot directly read operating exceptions');
 select is((select count(*) from public.employee_access), 0::bigint,
     'employee cannot directly read employee-access records');
 

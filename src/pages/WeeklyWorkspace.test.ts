@@ -290,4 +290,29 @@ describe("Weekly workspace", () => {
         expect(empty).toContain("0:00 / 0:00");
         expect(empty).toContain('aria-label="No contractual target"');
     });
+
+    it("marks contractual fulfillment as pending for unresolved public holidays", () => {
+        const state = createInitialPlannerState([
+            { id: "scheduled", employeeId: "a", date: "2026-11-02", start: "10:30", end: "15:30" },
+        ]);
+        state.employees = [state.employees[0]!];
+        state.calendarEvents = [{
+            id: "holiday", date: "2026-11-04", name: "Public holiday",
+            classification: "public-holiday",
+        }];
+
+        const html = renderWeeklyWorkspace(state, "2026-11-02");
+
+        expect(html).toContain("Automatic generation is unavailable");
+        expect(html).toContain("Public holiday entitlement is unresolved");
+        expect(html).toContain("Contractual fulfillment pending holiday entitlement");
+        expect(html).toContain("<dt>Shortfall</dt><dd>Pending</dd>");
+        expect(html).toContain("Holiday entitlement pending");
+        expect(html).toContain("Scheduled: 1d / 5hrs");
+        expect(html).toContain("Holiday entitlement pending. Scheduled 1 days / 5hrs.");
+        expect(html).not.toContain("Next scheduled");
+        expect(html).not.toContain("contractual shortfall");
+        expect(html).not.toContain("additional workable days");
+        expect(html).not.toContain('aria-label="0% contractual fulfillment"');
+    });
 });

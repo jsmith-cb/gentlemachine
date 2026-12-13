@@ -1,11 +1,15 @@
 import {
     cloneStoreHours,
+    isValidBusinessCalendarEvent,
+    isValidBusinessOperatingException,
     isValidStoreHours,
 } from "../services/storeHoursService";
 
 import type {
     BreakPolicy,
     BreakPolicyRule,
+    BusinessCalendarEvent,
+    BusinessOperatingException,
     StoreHours,
     StoreOperatingDay,
     Weekday,
@@ -55,6 +59,30 @@ function dayConfiguration(storeHours: StoreHours, dayOfWeek: Weekday): StoreOper
         { dayOfWeek, isOpen: false };
 }
 
+function renderBusinessCalendarEntries(
+    events: readonly BusinessCalendarEvent[],
+    exceptions: readonly BusinessOperatingException[],
+): string {
+    const dates = [...new Set([
+        ...events.map(({ date }) => date),
+        ...exceptions.map(({ date }) => date),
+    ])].sort();
+    if (dates.length === 0) return `<p class="business-calendar-empty">No calendar entries yet.</p>`;
+    return dates.map((date) => {
+        const dateEvents = events.filter((event) => event.date === date)
+            .sort((left, right) => left.name.localeCompare(right.name));
+        const exception = exceptions.find((candidate) => candidate.date === date);
+        const hours = exception?.status === "custom"
+            ? `${exception.openTime}–${exception.closeTime}`
+            : exception?.status === "closed" ? "Closed" : exception ? "Normal hours" : "";
+        return `<div class="business-calendar-entry">
+            <strong>${escapeHtml(date)}</strong>
+            <div>${dateEvents.map((event) => `<span>${escapeHtml(event.name)} · ${event.classification === "public-holiday" ? "Public holiday" : "Business event"}<button type="button" data-edit-calendar-event="${escapeHtml(event.id)}" aria-label="Edit ${escapeHtml(event.name)}">Edit</button><button type="button" data-delete-calendar-event="${escapeHtml(event.id)}" aria-label="Delete ${escapeHtml(event.name)}">×</button></span>`).join("")}</div>
+            ${exception ? `<span>${escapeHtml(hours)}<button type="button" data-edit-operating-exception="${escapeHtml(exception.id)}" aria-label="Edit operating exception for ${date}">Edit</button><button type="button" data-delete-operating-exception="${escapeHtml(exception.id)}" aria-label="Delete operating exception for ${date}">×</button></span>` : ""}
+        </div>`;
+    }).join("");
+}
+
 export function renderSettingsPage(
     container: HTMLElement,
     applicationStore: CrewApplicationStore,
@@ -65,12 +93,20 @@ export function renderSettingsPage(
     let minimumScheduledMinutesPerDay = canonical.settings.minimumScheduledMinutesPerDay;
     let maximumScheduledMinutesPerDay = canonical.settings.maximumScheduledMinutesPerDay;
     let breakPolicy = cloneBreakPolicy(canonical.settings.breakPolicy);
+    let calendarEvents = structuredClone(canonical.calendarEvents);
+    let operatingExceptions = structuredClone(canonical.operatingExceptions);
+    let editingCalendarEventId: string | null = null;
+    let editingOperatingExceptionId: string | null = null;
     let storeHoursBaseline = "";
     let softRulesBaseline = "";
     let automationBaseline = "";
     let breakPolicyBaseline = "";
 
     function render(): void {
+        const editingCalendarEvent = calendarEvents.find(({ id }) => id === editingCalendarEventId);
+        const editingOperatingException = operatingExceptions.find(
+            ({ id }) => id === editingOperatingExceptionId,
+        );
         container.innerHTML = `
             <section class="settings-page">
                 <div class="planner-intro">
@@ -126,6 +162,45 @@ export function renderSettingsPage(
                         </div>
                     </details>
                 </form>
+
+                <section class="store-hours-settings business-calendar-settings" aria-labelledby="business-calendar-title">
+                    <div class="settings-section-heading">
+                        <div>
+                            <h3 id="business-calendar-title">Business calendar</h3>
+                            <p>Add public holidays and business events, then define date-specific opening hours when needed.</p>
+                        </div>
+                    </div>
+                    <div class="business-calendar-columns">
+                        <form id="calendar-event-form" class="business-calendar-form">
+                            <h4>Calendar event</h4>
+                            <label><span>Date</span><input type="date" name="date" value="${editingCalendarEvent?.date ?? ""}" required></label>
+                            <label><span>Name</span><input type="text" name="name" maxlength="120" value="${escapeHtml(editingCalendarEvent?.name ?? "")}" required></label>
+                            <label><span>Type</span><select name="classification">
+                                <option value="business-event" ${editingCalendarEvent?.classification === "business-event" ? "selected" : ""}>Business event</option>
+                                <option value="public-holiday" ${editingCalendarEvent?.classification === "public-holiday" ? "selected" : ""}>Public holiday</option>
+                            </select></label>
+                            <button class="secondary-button" type="submit">${editingCalendarEvent ? "Update event" : "Add event"}</button>
+                        </form>
+                        <form id="operating-exception-form" class="business-calendar-form">
+                            <h4>Operating exception</h4>
+                            <label><span>Date</span><input type="date" name="date" value="${editingOperatingException?.date ?? ""}" required></label>
+                            <label><span>Hours</span><select name="status">
+                                <option value="closed" ${editingOperatingException?.status === "closed" ? "selected" : ""}>Closed</option>
+                                <option value="custom" ${editingOperatingException?.status === "custom" ? "selected" : ""}>Custom hours</option>
+                                <option value="standard" ${editingOperatingException?.status === "standard" ? "selected" : ""}>Use normal hours</option>
+                            </select></label>
+                            <div class="business-calendar-custom-hours" hidden>
+                                <label><span>Opens</span><input type="time" name="openTime" value="${editingOperatingException?.status === "custom" ? editingOperatingException.openTime : "10:30"}"></label>
+                                <label><span>Closes</span><input type="time" name="closeTime" value="${editingOperatingException?.status === "custom" ? editingOperatingException.closeTime : "20:30"}"></label>
+                            </div>
+                            <button class="secondary-button" type="submit">Save exception</button>
+                        </form>
+                    </div>
+                    <p class="settings-feedback" data-calendar-feedback role="status"></p>
+                    <div class="business-calendar-list">
+                        ${renderBusinessCalendarEntries(calendarEvents, operatingExceptions)}
+                    </div>
+                </section>
 
                 <form class="store-hours-settings soft-rules-settings" id="soft-rules-form">
                     <div class="settings-section-heading">
@@ -245,6 +320,8 @@ export function renderSettingsPage(
         const softRulesForm = container.querySelector<HTMLFormElement>("#soft-rules-form");
         const automationForm = container.querySelector<HTMLFormElement>("#automation-settings-form");
         const breakPolicyForm = container.querySelector<HTMLFormElement>("#break-policy-form");
+        const calendarEventForm = container.querySelector<HTMLFormElement>("#calendar-event-form");
+        const operatingExceptionForm = container.querySelector<HTMLFormElement>("#operating-exception-form");
         if (!storeHoursBaseline) storeHoursBaseline = formValueSignature(form);
         if (!softRulesBaseline) softRulesBaseline = formValueSignature(softRulesForm);
         if (!automationBaseline) automationBaseline = formValueSignature(automationForm);
@@ -258,6 +335,100 @@ export function renderSettingsPage(
                 });
                 const closed = fieldset.querySelector<HTMLElement>(".store-day-closed");
                 if (closed) closed.hidden = toggle.checked;
+            });
+        });
+
+        const calendarFeedback = container.querySelector<HTMLElement>("[data-calendar-feedback]");
+        const exceptionStatus = operatingExceptionForm?.querySelector<HTMLSelectElement>('[name="status"]');
+        const refreshExceptionFields = (): void => {
+            const fields = operatingExceptionForm?.querySelector<HTMLElement>(".business-calendar-custom-hours");
+            if (fields) fields.hidden = exceptionStatus?.value !== "custom";
+        };
+        exceptionStatus?.addEventListener("change", refreshExceptionFields);
+        refreshExceptionFields();
+
+        calendarEventForm?.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            const data = new FormData(calendarEventForm);
+            const candidate: BusinessCalendarEvent = {
+                id: editingCalendarEvent?.id ?? crypto.randomUUID(),
+                date: String(data.get("date") ?? ""),
+                name: String(data.get("name") ?? "").trim(),
+                classification: String(data.get("classification")) as BusinessCalendarEvent["classification"],
+            };
+            if (!isValidBusinessCalendarEvent(candidate)) {
+                if (calendarFeedback) calendarFeedback.textContent = "Enter a valid event date, name, and type.";
+                return;
+            }
+            try {
+                await applicationStore.saveCalendarEvent(candidate);
+                calendarEvents = [...calendarEvents.filter(({ id }) => id !== candidate.id), candidate];
+                editingCalendarEventId = null;
+                render();
+            } catch (error) {
+                if (calendarFeedback) calendarFeedback.textContent = persistenceMessage(error, "Calendar event could not be saved.");
+            }
+        });
+
+        operatingExceptionForm?.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            const data = new FormData(operatingExceptionForm);
+            const status = String(data.get("status"));
+            const candidate: BusinessOperatingException = status === "custom" ? {
+                id: editingOperatingException?.id ?? operatingExceptions.find(({ date }) => date === String(data.get("date")))?.id ?? crypto.randomUUID(),
+                date: String(data.get("date") ?? ""), status: "custom",
+                openTime: String(data.get("openTime") ?? ""),
+                closeTime: String(data.get("closeTime") ?? ""),
+            } : {
+                id: editingOperatingException?.id ?? operatingExceptions.find(({ date }) => date === String(data.get("date")))?.id ?? crypto.randomUUID(),
+                date: String(data.get("date") ?? ""),
+                status: status as "closed" | "standard",
+            };
+            if (!isValidBusinessOperatingException(candidate)) {
+                if (calendarFeedback) calendarFeedback.textContent = "Enter a valid date and opening hours.";
+                return;
+            }
+            try {
+                await applicationStore.saveOperatingException(candidate);
+                operatingExceptions = [
+                    ...operatingExceptions.filter(({ id, date }) =>
+                        id !== candidate.id && date !== candidate.date), candidate,
+                ];
+                editingOperatingExceptionId = null;
+                render();
+            } catch (error) {
+                if (calendarFeedback) calendarFeedback.textContent = persistenceMessage(error, "Operating exception could not be saved.");
+            }
+        });
+        container.querySelectorAll<HTMLButtonElement>("[data-edit-calendar-event]").forEach((button) => {
+            button.addEventListener("click", () => {
+                editingCalendarEventId = button.dataset.editCalendarEvent ?? null;
+                render();
+            });
+        });
+        container.querySelectorAll<HTMLButtonElement>("[data-edit-operating-exception]").forEach((button) => {
+            button.addEventListener("click", () => {
+                editingOperatingExceptionId = button.dataset.editOperatingException ?? null;
+                render();
+            });
+        });
+
+        container.querySelectorAll<HTMLButtonElement>("[data-delete-calendar-event]").forEach((button) => {
+            button.addEventListener("click", async () => {
+                const id = button.dataset.deleteCalendarEvent;
+                if (!id) return;
+                await applicationStore.deleteCalendarEvent(id);
+                calendarEvents = calendarEvents.filter((event) => event.id !== id);
+                render();
+            });
+        });
+        container.querySelectorAll<HTMLButtonElement>("[data-delete-operating-exception]").forEach((button) => {
+            button.addEventListener("click", async () => {
+                const id = button.dataset.deleteOperatingException;
+                if (!id) return;
+                await applicationStore.deleteOperatingException(id);
+                operatingExceptions = operatingExceptions.filter((exception) => exception.id !== id);
+                render();
             });
         });
 

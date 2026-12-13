@@ -4,7 +4,13 @@ import type {
     CrewRepository,
     CrewWorkspaceData,
 } from "../repositories/CrewRepository";
-import type { Employee, Shift, VacationPeriod } from "../types/planning";
+import type {
+    BusinessCalendarEvent,
+    BusinessOperatingException,
+    Employee,
+    Shift,
+    VacationPeriod,
+} from "../types/planning";
 import { DEFAULT_SOFT_RULE_SETTINGS } from "../services/softRulesService";
 import { DEFAULT_STORE_HOURS } from "../services/storeHoursService";
 import { DEFAULT_BREAK_POLICY } from "../services/breakPolicyService";
@@ -23,6 +29,8 @@ const WORKSPACE: CrewWorkspaceData = {
     shifts: [],
     vacations: [],
     sicknesses: [],
+    calendarEvents: [],
+    operatingExceptions: [],
     settings: {
         storeHours: DEFAULT_STORE_HOURS,
         softRules: DEFAULT_SOFT_RULE_SETTINGS,
@@ -69,6 +77,25 @@ class FakeRepository implements CrewRepository {
     }
     async saveBusinessSettings(settings: CrewBusinessSettings): Promise<void> {
         this.savedSettings = structuredClone(settings);
+    }
+    async saveCalendarEvent(event: BusinessCalendarEvent): Promise<void> {
+        this.workspace = { ...this.workspace, calendarEvents: [
+            ...this.workspace.calendarEvents.filter(({ id }) => id !== event.id),
+            structuredClone(event),
+        ] };
+    }
+    async deleteCalendarEvent(eventId: string): Promise<void> {
+        this.workspace = { ...this.workspace, calendarEvents: this.workspace.calendarEvents.filter(({ id }) => id !== eventId) };
+    }
+    async saveOperatingException(exception: BusinessOperatingException): Promise<void> {
+        this.workspace = { ...this.workspace, operatingExceptions: [
+            ...this.workspace.operatingExceptions.filter(({ date }) => date !== exception.date),
+            structuredClone(exception),
+        ] };
+    }
+    async deleteOperatingException(exceptionId: string): Promise<void> {
+        this.workspace = { ...this.workspace, operatingExceptions: this.workspace.operatingExceptions
+            .filter(({ id }) => id !== exceptionId) };
     }
 }
 
