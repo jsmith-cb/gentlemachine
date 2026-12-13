@@ -10,6 +10,7 @@ import type {
     BreakRule,
     BusinessCalendarEvent,
     BusinessOperatingException,
+    EmployeePublicHolidayCredit,
     Employee,
     PlannerState,
     Shift,
@@ -124,6 +125,7 @@ export function createInitialPlannerState(
     providedBreakPolicy = DEFAULT_BREAK_POLICY,
     providedCalendarEvents: BusinessCalendarEvent[] = [],
     providedOperatingExceptions: BusinessOperatingException[] = [],
+    providedPublicHolidayCredits: EmployeePublicHolidayCredit[] = [],
 ): PlannerState {
     const now = new Date();
 
@@ -140,6 +142,7 @@ export function createInitialPlannerState(
         vacations: providedVacations ?? [],
         sicknesses: providedSicknesses,
         calendarEvents: providedCalendarEvents,
+        publicHolidayCredits: providedPublicHolidayCredits,
         operatingExceptions: providedOperatingExceptions,
     };
 }

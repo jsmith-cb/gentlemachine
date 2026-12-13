@@ -69,6 +69,10 @@ export function renderEmployeePlanningPage(
         [...canonical.sicknesses],
         canonical.settings.minimumScheduledMinutesPerDay,
         canonical.settings.maximumScheduledMinutesPerDay,
+        canonical.settings.breakPolicy,
+        [...canonical.calendarEvents],
+        [...canonical.operatingExceptions],
+        [...canonical.publicHolidayCredits],
     );
 
     newEmployeeDraft = null;

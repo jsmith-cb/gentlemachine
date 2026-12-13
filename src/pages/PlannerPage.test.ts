@@ -273,6 +273,11 @@ describe("Planner weekly generation integration", () => {
             id: "holiday", date: "2026-11-04", name: "Public holiday",
             classification: "public-holiday",
         }];
+        state.publicHolidayCredits = state.employees.filter(({ status }) => status === "active")
+            .map((employee, index) => ({
+                id: `credit-${index}`, employeeId: employee.id,
+                date: "2026-11-04", creditMinutes: null,
+            }));
 
         expect(generateDraftForEmptyPlanningWeek(state, "2026-11-02"))
             .toEqual({ state, outcome: "unresolved-holiday" });

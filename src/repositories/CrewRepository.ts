@@ -2,6 +2,7 @@ import type {
     BreakPolicy,
     BusinessCalendarEvent,
     BusinessOperatingException,
+    EmployeePublicHolidayCredit,
     Employee,
     Shift,
     SoftRuleSettings,
@@ -31,6 +32,7 @@ export interface CrewWorkspaceData {
     readonly sicknesses: readonly SicknessPeriod[];
     readonly calendarEvents: readonly BusinessCalendarEvent[];
     readonly operatingExceptions: readonly BusinessOperatingException[];
+    readonly publicHolidayCredits: readonly EmployeePublicHolidayCredit[];
     readonly settings: CrewBusinessSettings;
 }
 
@@ -45,6 +47,11 @@ export interface CrewRepository {
     saveBusinessSettings(settings: CrewBusinessSettings): Promise<void>;
     saveCalendarEvent(event: BusinessCalendarEvent): Promise<void>;
     deleteCalendarEvent(eventId: string): Promise<void>;
+    deleteCalendarEventAndApplicability(eventId: string): Promise<void>;
+    savePublicHolidayCreditResolutions(
+        date: string,
+        resolutions: readonly { employeeId: string; creditMinutes: number | null }[],
+    ): Promise<void>;
     saveOperatingException(exception: BusinessOperatingException): Promise<void>;
     deleteOperatingException(exceptionId: string): Promise<void>;
 }

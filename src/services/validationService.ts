@@ -4,7 +4,6 @@ import {
     getCalendarWeekStartsForMonth,
     getEmployeeDaysWorked,
     getEmployeeWeekSummaries,
-    getAdjustedWeeklyTargetMinutes,
     getMonthShifts,
     getShiftDurationMinutes,
     getWeekStartDate,
@@ -27,6 +26,7 @@ import {
 } from "./shiftRules";
 import { getOperatingHoursForDate } from "./storeHoursService";
 import { getEmployeeContractualContributionMinutes } from "./breakPolicyService";
+import { getEmployeeWeeklyContractualAccounting } from "./publicHolidayAccountingService";
 
 import type {
     PlannerState,
@@ -121,12 +121,9 @@ function getEmployeeWeeklyOvertimeMinutes(
     const employee = state.employees.find(({ id }) => id === employeeId);
     if (!employee) return 0;
     const weekEnd = addDays(weekStart, 6);
-    const shifts = state.shifts.filter(({ date }) => date >= weekStart && date <= weekEnd);
-    const contribution = getEmployeeContractualContributionMinutes(
-        employeeId, shifts, state.breakPolicy,
-    );
-    const target = getAdjustedWeeklyTargetMinutes(employee, state.vacations, weekStart, weekEnd);
-    return Math.max(0, contribution - target);
+    const accounting = getEmployeeWeeklyContractualAccounting(state, employee, weekStart, weekEnd);
+    return accounting.holidayResolutionStatus === "resolved"
+        ? accounting.contractualOvertimeMinutes : 0;
 }
 
 function overtimeIssue(
@@ -517,6 +514,7 @@ function validateWeeklyTargets(
         if (!employee || employee.status === "inactive") {
             continue;
         }
+        if (summary.holidayResolutionStatus === "unresolved") continue;
 
         if (
             summary.differenceMinutes ===

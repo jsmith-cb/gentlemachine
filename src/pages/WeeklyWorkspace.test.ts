@@ -300,6 +300,9 @@ describe("Weekly workspace", () => {
             id: "holiday", date: "2026-11-04", name: "Public holiday",
             classification: "public-holiday",
         }];
+        state.publicHolidayCredits = [{
+            id: "credit", employeeId: "a", date: "2026-11-04", creditMinutes: null,
+        }];
 
         const html = renderWeeklyWorkspace(state, "2026-11-02");
 

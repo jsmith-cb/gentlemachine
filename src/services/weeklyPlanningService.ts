@@ -1,7 +1,6 @@
 import { availableHoursForDay } from "./availabilityService";
 import { availableTeamForDay } from "./dayPlanningService";
 import {
-    getAdjustedWeeklyTargetMinutes,
     getDayOfWeek,
     getShiftDurationMinutes,
     minutesToTime,
@@ -15,9 +14,8 @@ import {
     calculateShiftDurations,
     findScheduledDurationForContractualContribution,
     getContractualContributionOptions,
-    getEmployeeContractualContributionMinutes,
 } from "./breakPolicyService";
-import { weekContainsUnresolvedPublicHoliday } from "./storeHoursService";
+import { getEmployeeWeeklyContractualAccounting } from "./publicHolidayAccountingService";
 
 const SCHEDULING_INCREMENT_MINUTES = 30;
 export interface WeeklyEmployeeSchedulingBalance {
@@ -264,20 +262,17 @@ export function getWeeklyEmployeeSchedulingBalance(
     const employee = state.employees.find(({ id }) => id === employeeId);
     if (!employee) throw new Error(`Unknown employee ${employeeId}.`);
     const weekEnd = addDays(weekStart, 6);
-    const contractualGuidanceAvailable = !weekContainsUnresolvedPublicHoliday(
-        state.calendarEvents, weekStart,
-    );
     const weekShifts = state.shifts.filter((shift) =>
         shift.employeeId === employeeId && shift.date >= weekStart && shift.date <= weekEnd);
     const scheduledMinutes = weekShifts.reduce(
         (total, shift) => total + getShiftDurationMinutes(shift), 0,
     );
-    const contractualContributionMinutes = getEmployeeContractualContributionMinutes(
-        employeeId, weekShifts, state.breakPolicy,
+    const accounting = getEmployeeWeeklyContractualAccounting(
+        state, employee, weekStart, weekEnd, weekShifts,
     );
-    const targetMinutes = getAdjustedWeeklyTargetMinutes(
-        employee, state.vacations, weekStart, weekEnd,
-    );
+    const contractualGuidanceAvailable = accounting.holidayResolutionStatus === "resolved";
+    const contractualContributionMinutes = accounting.totalContractualContributionMinutes;
+    const targetMinutes = accounting.effectiveTargetMinutes;
     const remainingMinutes = Math.max(0, targetMinutes - contractualContributionMinutes);
     const minimumScheduledMinutesPerDay = state.minimumScheduledMinutesPerDay;
     const daysWorked = new Set(weekShifts.map(({ date }) => date));

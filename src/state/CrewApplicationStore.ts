@@ -56,9 +56,11 @@ export class CrewApplicationStore {
     async saveEmployee(employee: Employee): Promise<void> {
         await this.persist(async () => {
             await this.repository.saveEmployee(employee);
+            const authoritative = await this.repository.loadWorkspace();
             return (data) => ({
                 ...data,
                 employees: upsertById(data.employees, structuredClone(employee)),
+                publicHolidayCredits: authoritative.publicHolidayCredits,
             });
         });
     }
@@ -126,9 +128,11 @@ export class CrewApplicationStore {
         const replacement = structuredClone(event);
         await this.persist(async () => {
             await this.repository.saveCalendarEvent(replacement);
+            const authoritative = await this.repository.loadWorkspace();
             return (data) => ({ ...data,
                 calendarEvents: upsertById(data.calendarEvents, replacement)
-                    .sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name)) });
+                    .sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name)),
+                publicHolidayCredits: authoritative.publicHolidayCredits });
         });
     }
 
@@ -137,6 +141,30 @@ export class CrewApplicationStore {
             await this.repository.deleteCalendarEvent(eventId);
             return (data) => ({ ...data,
                 calendarEvents: data.calendarEvents.filter(({ id }) => id !== eventId) });
+        });
+    }
+
+    async deleteCalendarEventAndApplicability(eventId: string): Promise<void> {
+        await this.persist(async () => {
+            const current = this.requireReady();
+            const event = current.calendarEvents.find(({ id }) => id === eventId);
+            await this.repository.deleteCalendarEventAndApplicability(eventId);
+            return (data) => ({ ...data,
+                calendarEvents: data.calendarEvents.filter(({ id }) => id !== eventId),
+                publicHolidayCredits: event ? data.publicHolidayCredits.filter(
+                    ({ date }) => date !== event.date,
+                ) : data.publicHolidayCredits });
+        });
+    }
+
+    async savePublicHolidayCreditResolutions(
+        date: string,
+        resolutions: readonly { employeeId: string; creditMinutes: number | null }[],
+    ): Promise<void> {
+        await this.persist(async () => {
+            await this.repository.savePublicHolidayCreditResolutions(date, resolutions);
+            const authoritative = await this.repository.loadWorkspace();
+            return (data) => ({ ...data, publicHolidayCredits: authoritative.publicHolidayCredits });
         });
     }
 

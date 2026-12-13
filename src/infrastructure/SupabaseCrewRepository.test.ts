@@ -45,6 +45,7 @@ function createLoadClient(settings: unknown = {
         sick_reports: [],
         business_calendar_events: [],
         business_operating_exceptions: [],
+        employee_public_holiday_credits: [],
         business_settings: settings,
     };
     const client = {
@@ -65,7 +66,7 @@ describe("SupabaseCrewRepository", () => {
         await expect(repository.loadWorkspace()).resolves.toMatchObject({
             workspace: { id: BUSINESS_ID, name: "Test Crew" },
         });
-        expect([...queries.values()]).toHaveLength(8);
+        expect([...queries.values()]).toHaveLength(9);
         for (const query of queries.values()) {
             expect(query.equalityFilters).toContainEqual([
                 query === queries.get("businesses") ? "id" : "business_id",

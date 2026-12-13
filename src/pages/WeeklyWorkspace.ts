@@ -8,8 +8,8 @@ import {
     getCalendarEventsForDate,
     getOperatingHoursForDate,
     getVisibleDatesForWeek,
-    weekContainsUnresolvedPublicHoliday,
 } from "../services/storeHoursService";
+import { weekHolidayResolutionStatus } from "../services/publicHolidayAccountingService";
 import {
     getWeeklyEmployeeSchedulingBalance,
 } from "../services/weeklyPlanningService";
@@ -149,7 +149,7 @@ export function renderWeeklyWorkspace(
             </div>
         </div>
         ${generation?.feedback ? `<p class="weekly-generation-feedback" role="status">${escapeHtml(generation.feedback)}</p>` : ""}
-        ${weekContainsUnresolvedPublicHoliday(state.calendarEvents, weekStart) ? `<p class="weekly-generation-feedback" role="status">Automatic generation is unavailable because this week contains a public holiday with unresolved contractual entitlement. Manual scheduling remains available.</p>` : ""}
+        ${weekHolidayResolutionStatus(state, weekStart, weekEnd) === "unresolved" ? `<p class="weekly-generation-feedback" role="status">Automatic generation is unavailable because this week contains a public holiday with unresolved contractual entitlement. Manual scheduling remains available.</p>` : ""}
         <div class="weekly-workspace-body">
             <div class="weekly-workspace-main">
                 <div class="weekly-workspace-scroll">
@@ -208,7 +208,6 @@ function renderRoster(
     selectedEmployeeId: string | null,
 ): string {
     const query = search.trim().toLocaleLowerCase();
-    const unresolvedHoliday = weekContainsUnresolvedPublicHoliday(state.calendarEvents, weekStart);
     const employees = state.employees.filter(({ status }) => status === "active")
         .sort((left, right) => employeeFullName(left).localeCompare(employeeFullName(right)));
     return `<aside class="weekly-roster" aria-labelledby="weekly-roster-title">
@@ -218,6 +217,7 @@ function renderRoster(
         <div class="weekly-roster-list">${employees.map((employee) => {
             const name = employeeFullName(employee);
             const balance = getWeeklyEmployeeSchedulingBalance(state, employee.id, weekStart);
+            const unresolvedHoliday = !balance.contractualGuidanceAvailable;
             const weekEnd = addDays(weekStart, 6);
             const scheduledDays = new Set(state.shifts.filter((shift) =>
                 shift.employeeId === employee.id && shift.date >= weekStart && shift.date <= weekEnd,
@@ -270,7 +270,7 @@ function renderRoster(
 
 function renderWeeklyOverview(state: PlannerState, weekStart: string): string {
     const overview = getWeeklyBusinessOverview(state, weekStart);
-    const unresolvedHoliday = weekContainsUnresolvedPublicHoliday(state.calendarEvents, weekStart);
+    const unresolvedHoliday = overview.contractual.resolutionStatus === "unresolved";
     const contractualPercent = overview.contractual.fulfillmentPercent;
     const coveragePercent = overview.coverage.coveragePercent;
     const scheduled = overview.workforce.scheduledMinutes;
@@ -284,6 +284,9 @@ function renderWeeklyOverview(state: PlannerState, weekStart: string): string {
                 <h4 id="weekly-overview-contractual-title">Contractual fulfillment</h4>
                 <strong class="weekly-overview-primary">${unresolvedHoliday ? "Pending" : contractualPercent === null ? "—" : `${contractualPercent}%`}</strong>
                 <span class="weekly-overview-subtitle">${unresolvedHoliday ? "Public holiday entitlement is unresolved" : `${formatMinutes(overview.contractual.contributionMinutes)} / ${formatMinutes(overview.contractual.targetMinutes)}`}</span>
+                ${overview.contractual.publicHolidayCreditMinutes > 0
+                    ? `<span class="weekly-overview-subtitle">Shifts ${formatMinutes(overview.contractual.shiftContributionMinutes)} · Holiday credit ${formatMinutes(overview.contractual.publicHolidayCreditMinutes)}</span>`
+                    : ""}
                 <progress value="${unresolvedHoliday ? 0 : contractualPercent ?? 0}" max="100" aria-label="${unresolvedHoliday ? "Contractual fulfillment pending holiday entitlement" : contractualPercent === null ? "No contractual target" : `${contractualPercent}% contractual fulfillment`}"></progress>
                 <dl class="weekly-overview-supporting">
                     ${unresolvedHoliday

@@ -3,6 +3,43 @@ import { createInitialPlannerState } from "../state/plannerState";
 import { getWeeklyBusinessOverview } from "./weeklyOverviewService";
 
 describe("weekly business overview", () => {
+    it("keeps shift contribution and public holiday credit distinct", () => {
+        const state = createInitialPlannerState([
+            { id: "shift", employeeId: "a", date: "2026-11-02", start: "10:30", end: "12:30" },
+        ]);
+        state.employees = [{ ...state.employees[0]!, weeklyTargetMinutes: 4 * 60 }];
+        state.publicHolidayCredits = [{
+            id: "credit", employeeId: "a", date: "2026-11-04", creditMinutes: 2 * 60,
+            confirmedAt: "2026-01-01T00:00:00Z", confirmedBy: "manager",
+        }];
+
+        const overview = getWeeklyBusinessOverview(state, "2026-11-02");
+
+        expect(overview.contractual).toMatchObject({
+            shiftContributionMinutes: 2 * 60,
+            publicHolidayCreditMinutes: 2 * 60,
+            contributionMinutes: 4 * 60,
+            fulfillmentPercent: 100,
+            resolutionStatus: "resolved",
+        });
+        expect(overview.workforce.scheduledMinutes).toBe(2 * 60);
+    });
+
+    it("marks business contractual fulfillment pending without hiding factual staffing", () => {
+        const state = createInitialPlannerState([
+            { id: "shift", employeeId: "a", date: "2026-11-02", start: "10:30", end: "12:30" },
+        ]);
+        state.publicHolidayCredits = [{
+            id: "credit", employeeId: "a", date: "2026-11-04", creditMinutes: null,
+        }];
+
+        const overview = getWeeklyBusinessOverview(state, "2026-11-02");
+
+        expect(overview.contractual.resolutionStatus).toBe("unresolved");
+        expect(overview.workforce.scheduledMinutes).toBe(2 * 60);
+        expect(overview.staffingProfile.peakConcurrentEmployees).toBe(1);
+    });
+
     it("keeps contractual shortfall and overtime separate", () => {
         const state = createInitialPlannerState([
             { id: "long", employeeId: "a", date: "2026-11-02", start: "10:30", end: "18:30" },

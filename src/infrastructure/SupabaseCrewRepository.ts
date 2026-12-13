@@ -15,6 +15,7 @@ import {
     operatingExceptionToRow,
 } from "../repositories/crewRowWriters";
 import type { BusinessCalendarEvent, BusinessOperatingException, Employee, Shift, VacationPeriod } from "../types/planning";
+import { localTodayDateKey } from "../services/localDateService";
 
 export class SupabaseCrewRepository implements CrewRepository {
     constructor(
@@ -24,7 +25,7 @@ export class SupabaseCrewRepository implements CrewRepository {
 
     async loadWorkspace(): Promise<CrewWorkspaceData> {
         try {
-            const [business, employees, shifts, vacations, sicknesses, settings, calendarEvents, operatingExceptions] = await Promise.all([
+            const [business, employees, shifts, vacations, sicknesses, settings, calendarEvents, operatingExceptions, publicHolidayCredits] = await Promise.all([
                 this.client.from("businesses")
                     .select("id, name")
                     .eq("id", this.businessId)
@@ -57,6 +58,9 @@ export class SupabaseCrewRepository implements CrewRepository {
                 this.client.from("business_operating_exceptions")
                     .select("id, business_id, exception_date, operating_status, open_time, close_time")
                     .eq("business_id", this.businessId).order("exception_date"),
+                this.client.from("employee_public_holiday_credits")
+                    .select("id, business_id, employee_id, holiday_date, credit_minutes, confirmed_at, confirmed_by")
+                    .eq("business_id", this.businessId).order("holiday_date").order("employee_id"),
             ]);
 
             assertQuerySucceeded(business.error, "load the business workspace");
@@ -67,6 +71,7 @@ export class SupabaseCrewRepository implements CrewRepository {
             assertQuerySucceeded(settings.error, "load business settings");
             assertQuerySucceeded(calendarEvents.error, "load business calendar events");
             assertQuerySucceeded(operatingExceptions.error, "load business operating exceptions");
+            assertQuerySucceeded(publicHolidayCredits.error, "load public holiday credits");
             if (!business.data) throw new CrewRepositoryError("The authorized business workspace could not be loaded.");
             if (!settings.data) {
                 throw new CrewRepositoryError("The canonical workspace is incomplete because Business Settings are missing.");
@@ -81,6 +86,7 @@ export class SupabaseCrewRepository implements CrewRepository {
                 settings: settings.data,
                 calendarEvents: calendarEvents.data,
                 operatingExceptions: operatingExceptions.data,
+                publicHolidayCredits: publicHolidayCredits.data,
             });
         } catch (error) {
             throw asRepositoryError("Could not load the canonical Crew workspace.", error);
@@ -90,8 +96,11 @@ export class SupabaseCrewRepository implements CrewRepository {
     async saveEmployee(employee: Employee): Promise<void> {
         const row = employeeToRow(this.businessId, employee);
         try {
-            const { error } = await this.client.from("employees")
-                .upsert(row, { onConflict: "id" });
+            const { error } = await this.client.rpc("save_business_employee", {
+                target_business_id: this.businessId,
+                replacement_employee: row,
+                applicable_from: localTodayDateKey(),
+            });
             assertQuerySucceeded(error, "save the employee");
         } catch (error) {
             throw asRepositoryError("The employee could not be saved.", error);
@@ -154,9 +163,29 @@ export class SupabaseCrewRepository implements CrewRepository {
     }
 
     async deleteCalendarEvent(eventId: string): Promise<void> {
-        const { error } = await this.client.from("business_calendar_events").delete()
-            .eq("business_id", this.businessId).eq("id", eventId);
+        const { error } = await this.client.rpc("delete_business_calendar_event", {
+            target_business_id: this.businessId, target_event_id: eventId,
+            remove_final_holiday_applicability: false,
+        });
         assertQuerySucceeded(error, "delete the business calendar event");
+    }
+
+    async deleteCalendarEventAndApplicability(eventId: string): Promise<void> {
+        const { error } = await this.client.rpc("delete_business_calendar_event", {
+            target_business_id: this.businessId, target_event_id: eventId,
+            remove_final_holiday_applicability: true,
+        });
+        assertQuerySucceeded(error, "delete the business calendar event and holiday resolutions");
+    }
+
+    async savePublicHolidayCreditResolutions(
+        date: string,
+        resolutions: readonly { employeeId: string; creditMinutes: number | null }[],
+    ): Promise<void> {
+        const { error } = await this.client.rpc("save_public_holiday_credit_resolutions", {
+            target_business_id: this.businessId, target_date: date, resolutions,
+        });
+        assertQuerySucceeded(error, "save public holiday credit resolutions");
     }
 
     async saveOperatingException(exception: BusinessOperatingException): Promise<void> {

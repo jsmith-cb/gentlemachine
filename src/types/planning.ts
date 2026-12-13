@@ -23,6 +23,16 @@ export interface BusinessCalendarEvent {
     classification: BusinessCalendarEventClassification;
 }
 
+export interface EmployeePublicHolidayCredit {
+    id: string;
+    employeeId: string;
+    date: string;
+    /** NULL means the employee/date is applicable but still unresolved. */
+    creditMinutes: number | null;
+    confirmedAt?: string;
+    confirmedBy?: string;
+}
+
 export type BusinessOperatingException = {
     id: string;
     date: string;
@@ -111,6 +121,7 @@ export interface PlannerState {
     maximumScheduledMinutesPerDay: number;
     breakPolicy: BreakPolicy;
     calendarEvents: BusinessCalendarEvent[];
+    publicHolidayCredits: EmployeePublicHolidayCredit[];
     operatingExceptions: BusinessOperatingException[];
     employees: Employee[];
     shifts: Shift[];
@@ -122,6 +133,9 @@ export interface EmployeeMonthSummary {
     employeeId: string;
     scheduledMinutes: number;
     contractualContributionMinutes: number;
+    shiftContractualContributionMinutes?: number;
+    publicHolidayCreditMinutes?: number;
+    holidayResolutionStatus?: "resolved" | "unresolved";
     daysWorked: number;
     saturdaysWorked: number;
 }
@@ -132,6 +146,9 @@ export interface EmployeeWeekSummary {
     weekEnd: string;
     scheduledMinutes: number;
     contractualContributionMinutes: number;
+    shiftContractualContributionMinutes?: number;
+    publicHolidayCreditMinutes?: number;
+    holidayResolutionStatus?: "resolved" | "unresolved";
     targetMinutes: number;
     differenceMinutes: number;
     daysWorked: number;

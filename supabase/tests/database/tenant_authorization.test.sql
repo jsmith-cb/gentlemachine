@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 
-select plan(121);
+select plan(150);
 
 select has_table('public', 'businesses', 'businesses exists');
 select has_table('public', 'business_memberships', 'business_memberships exists');
@@ -13,6 +13,7 @@ select has_table('public', 'vacations', 'vacations exists');
 select has_table('public', 'business_settings', 'business_settings exists');
 select has_table('public', 'business_calendar_events', 'business calendar events exist');
 select has_table('public', 'business_operating_exceptions', 'business operating exceptions exist');
+select has_table('public', 'employee_public_holiday_credits', 'public holiday applicability and credits exist');
 select has_column(
     'public', 'business_calendar_events', 'classification',
     'business calendar events classify public holidays independently of operating status'
@@ -72,6 +73,10 @@ select ok(
 select ok(
     (select relrowsecurity from pg_class where oid = 'public.employee_access'::regclass),
     'employee_access has RLS enabled'
+);
+select ok(
+    (select relrowsecurity from pg_class where oid = 'public.employee_public_holiday_credits'::regclass),
+    'public holiday credits have RLS enabled'
 );
 
 insert into auth.users (id, aud, role, email)
@@ -228,7 +233,11 @@ select is(
     'existing and newly inserted employees allow overtime by default'
 );
 select lives_ok(
-    $$ update public.employees set allow_overtime = false where employee_number = 'A-1' $$,
+    $$ select public.save_business_employee(
+        business_id,
+        (to_jsonb(employee) - 'business_id' - 'created_at' - 'updated_at') || '{"allow_overtime":false}'::jsonb,
+        current_date
+    ) from public.employees employee where employee_number = 'A-1' $$,
     'manager may disable overtime for an employee in their business'
 );
 select is(
@@ -306,16 +315,31 @@ select throws_ok(
     'minimum daily scheduling boundary must use 30-minute increments within its range'
 );
 select lives_ok(
-    $$ update public.employees set maximum_scheduled_minutes_per_day = 300 where employee_number = 'A-1' $$,
+    $$ select public.save_business_employee(
+        business_id,
+        (to_jsonb(employee) - 'business_id' - 'created_at' - 'updated_at') ||
+            '{"maximum_scheduled_minutes_per_day":300}'::jsonb,
+        current_date
+    ) from public.employees employee where employee_number = 'A-1' $$,
     'employee maximum may be a more restrictive value within the business policy'
 );
 select throws_ok(
-    $$ update public.employees set maximum_scheduled_minutes_per_day = 210 where employee_number = 'A-1' $$,
+    $$ select public.save_business_employee(
+        business_id,
+        (to_jsonb(employee) - 'business_id' - 'created_at' - 'updated_at') ||
+            '{"maximum_scheduled_minutes_per_day":210}'::jsonb,
+        current_date
+    ) from public.employees employee where employee_number = 'A-1' $$,
     '23514', null,
     'employee maximum cannot be shorter than the business minimum'
 );
 select throws_ok(
-    $$ update public.employees set maximum_scheduled_minutes_per_day = 510 where employee_number = 'A-1' $$,
+    $$ select public.save_business_employee(
+        business_id,
+        (to_jsonb(employee) - 'business_id' - 'created_at' - 'updated_at') ||
+            '{"maximum_scheduled_minutes_per_day":510}'::jsonb,
+        current_date
+    ) from public.employees employee where employee_number = 'A-1' $$,
     '23514', null,
     'employee maximum cannot exceed the business maximum'
 );
@@ -334,7 +358,12 @@ select lives_ok(
     'business boundaries may equal an explicit employee maximum'
 );
 select lives_ok(
-    $$ update public.employees set maximum_scheduled_minutes_per_day = null where employee_number = 'A-1';
+    $$ select public.save_business_employee(
+        business_id,
+        (to_jsonb(employee) - 'business_id' - 'created_at' - 'updated_at') ||
+            '{"maximum_scheduled_minutes_per_day":null}'::jsonb,
+        current_date
+    ) from public.employees employee where employee_number = 'A-1';
        update public.business_settings set minimum_scheduled_minutes_per_day = 120, maximum_scheduled_minutes_per_day = 480 $$,
     'employee may return to inheritance and the business may restore default boundaries'
 );
@@ -414,22 +443,10 @@ from (values
 
 select throws_ok(
     $$
-        insert into public.employees (
-            business_id,
-            employee_number,
-            first_name,
-            last_name,
-            weekly_target_minutes,
-            max_days_per_week,
-            availability
-        ) values (
+        select public.save_business_employee(
             '20000000-0000-0000-0000-000000000002',
-            'DENIED',
-            'Denied',
-            'Employee',
-            0,
-            1,
-            '{"days":[]}'
+            '{"id":"30000000-0000-0000-0000-000000000004","employee_number":"DENIED","status":"active","first_name":"Denied","last_name":"Employee","email":null,"telephone_number":null,"weekly_target_minutes":0,"allow_overtime":false,"maximum_scheduled_minutes_per_day":null,"max_days_per_week":1,"availability":{"days":[]}}'::jsonb,
+            current_date
         )
     $$,
     '42501',
@@ -439,33 +456,24 @@ select throws_ok(
 
 select results_eq(
     $$
-        update public.employees
-        set first_name = 'Hidden update'
+        select public.save_business_employee(
+            '20000000-0000-0000-0000-000000000002',
+            (to_jsonb(employee) - 'business_id' - 'created_at' - 'updated_at') ||
+                '{"first_name":"Hidden update"}'::jsonb,
+            current_date
+        ) from public.employees employee
         where business_id = '20000000-0000-0000-0000-000000000002'
-        returning 1
     $$,
-    $$ select 1 where false $$,
+    $$ select null::void where false $$,
     'manager A cannot update an employee in Business B'
 );
 
 select lives_ok(
     $$
-        insert into public.employees (
-            business_id,
-            employee_number,
-            first_name,
-            last_name,
-            weekly_target_minutes,
-            max_days_per_week,
-            availability
-        ) values (
+        select public.save_business_employee(
             '20000000-0000-0000-0000-000000000001',
-            'A-2',
-            'Allowed',
-            'Employee',
-            0,
-            1,
-            '{"days":[]}'
+            '{"id":"30000000-0000-0000-0000-000000000004","employee_number":"A-2","status":"active","first_name":"Allowed","last_name":"Employee","email":null,"telephone_number":null,"weekly_target_minutes":0,"allow_overtime":false,"maximum_scheduled_minutes_per_day":null,"max_days_per_week":1,"availability":{"days":[]}}'::jsonb,
+            current_date
         )
     $$,
     'manager A can insert an employee into Business A'
@@ -473,22 +481,10 @@ select lives_ok(
 
 select throws_ok(
     $$
-        insert into public.employees (
-            business_id,
-            employee_number,
-            first_name,
-            last_name,
-            weekly_target_minutes,
-            max_days_per_week,
-            availability
-        ) values (
+        select public.save_business_employee(
             '20000000-0000-0000-0000-000000000001',
-            'a-2',
-            'Duplicate',
-            'Employee',
-            0,
-            1,
-            '{"days":[]}'
+            '{"id":"30000000-0000-0000-0000-000000000005","employee_number":"a-2","status":"active","first_name":"Duplicate","last_name":"Employee","email":null,"telephone_number":null,"weekly_target_minutes":0,"allow_overtime":false,"maximum_scheduled_minutes_per_day":null,"max_days_per_week":1,"availability":{"days":[]}}'::jsonb,
+            current_date
         )
     $$,
     '23505',
@@ -716,6 +712,237 @@ select throws_ok(
 );
 
 reset role;
+
+select lives_ok(
+    $$
+        insert into public.business_calendar_events (
+            id, business_id, event_date, name, classification
+        ) values (
+            '81000000-0000-0000-0000-000000000001',
+            '20000000-0000-0000-0000-000000000001',
+            '2027-01-01', 'Test public holiday', 'public-holiday'
+        )
+    $$,
+    'adding a public holiday atomically establishes employee applicability'
+);
+select is(
+    (select count(*) from public.employee_public_holiday_credits
+     where business_id = '20000000-0000-0000-0000-000000000001'
+       and holiday_date = '2027-01-01' and credit_minutes is null),
+    3::bigint,
+    'all currently active employees start unresolved for the public holiday'
+);
+select throws_ok(
+    $$
+        insert into public.employee_public_holiday_credits (
+            business_id, employee_id, holiday_date, credit_minutes
+        ) values (
+            '20000000-0000-0000-0000-000000000002',
+            '30000000-0000-0000-0000-000000000002',
+            '2027-01-01', 0
+        )
+    $$,
+    '23514', null,
+    'a resolved holiday credit requires confirmation metadata'
+);
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000001', true);
+select is(
+    (select count(*) from public.employee_public_holiday_credits
+     where holiday_date = '2027-01-01'),
+    3::bigint,
+    'a manager reads holiday applicability only for their business'
+);
+select lives_ok(
+    $$ select public.save_public_holiday_credit_resolutions(
+        '20000000-0000-0000-0000-000000000001', '2027-01-01',
+        '[{"employeeId":"30000000-0000-0000-0000-000000000001","creditMinutes":420}]'::jsonb
+    ) $$,
+    'a manager can confirm an applicable employee holiday credit'
+);
+select ok(
+    (select credit_minutes = 420 and confirmed_at is not null and
+        confirmed_by = '10000000-0000-0000-0000-000000000001'
+     from public.employee_public_holiday_credits
+     where employee_id = '30000000-0000-0000-0000-000000000001'
+       and holiday_date = '2027-01-01'),
+    'a confirmed credit stores its value and authenticated confirmation metadata'
+);
+select lives_ok(
+    $$ select public.save_public_holiday_credit_resolutions(
+        '20000000-0000-0000-0000-000000000001', '2027-01-01',
+        '[{"employeeId":"30000000-0000-0000-0000-000000000001","creditMinutes":null}]'::jsonb
+    ) $$,
+    'clearing a confirmed credit returns the applicable record to unresolved'
+);
+select ok(
+    (select credit_minutes is null and confirmed_at is null and confirmed_by is null
+     from public.employee_public_holiday_credits
+     where employee_id = '30000000-0000-0000-0000-000000000001'
+       and holiday_date = '2027-01-01'),
+    'an unresolved applicability record contains no confirmation metadata'
+);
+select lives_ok(
+    $$ select public.save_business_employee(
+        '20000000-0000-0000-0000-000000000001',
+        '{"id":"30000000-0000-0000-0000-000000000006","employee_number":"HOLIDAY-LIFECYCLE","status":"inactive","first_name":"Holiday","last_name":"Lifecycle","email":null,"telephone_number":null,"weekly_target_minutes":0,"allow_overtime":false,"maximum_scheduled_minutes_per_day":null,"max_days_per_week":1,"availability":{"days":[]}}'::jsonb,
+        '2027-01-02'
+    ) $$,
+    'creating an inactive employee does not establish holiday applicability'
+);
+select is(
+    (select count(*) from public.employee_public_holiday_credits
+     where employee_id = '30000000-0000-0000-0000-000000000006'),
+    0::bigint,
+    'an inactive employee has no unresolved applicability'
+);
+select lives_ok(
+    $$ select public.save_business_employee(
+        '20000000-0000-0000-0000-000000000001',
+        (to_jsonb(employee) - 'business_id' - 'created_at' - 'updated_at') || '{"status":"active"}'::jsonb,
+        '2027-01-02'
+    ) from public.employees employee
+      where id = '30000000-0000-0000-0000-000000000006' $$,
+    'reactivation accepts the validated application-local applicability date'
+);
+select is(
+    (select count(*) from public.employee_public_holiday_credits
+     where employee_id = '30000000-0000-0000-0000-000000000006'),
+    0::bigint,
+    'reactivation does not create applicability for a holiday before the supplied date'
+);
+select lives_ok(
+    $$ select public.save_business_employee(
+        '20000000-0000-0000-0000-000000000001',
+        (to_jsonb(employee) - 'business_id' - 'created_at' - 'updated_at') || '{"status":"inactive"}'::jsonb,
+        '2027-01-01'
+    ) from public.employees employee
+      where id = '30000000-0000-0000-0000-000000000006';
+       select public.save_business_employee(
+        '20000000-0000-0000-0000-000000000001',
+        (to_jsonb(employee) - 'business_id' - 'created_at' - 'updated_at') || '{"status":"active"}'::jsonb,
+        '2027-01-01'
+    ) from public.employees employee
+      where id = '30000000-0000-0000-0000-000000000006' $$,
+    'reactivation establishes applicability for holidays on the supplied date'
+);
+select is(
+    (select count(*) from public.employee_public_holiday_credits
+     where employee_id = '30000000-0000-0000-0000-000000000006'
+       and holiday_date = '2027-01-01' and credit_minutes is null),
+    1::bigint,
+    'reactivated employee applicability is explicitly unresolved'
+);
+select lives_ok(
+    $$ select public.save_business_employee(
+        '20000000-0000-0000-0000-000000000001',
+        (to_jsonb(employee) - 'business_id' - 'created_at' - 'updated_at') || '{"status":"inactive"}'::jsonb,
+        '2027-01-01'
+    ) from public.employees employee
+      where id = '30000000-0000-0000-0000-000000000006' $$,
+    'inactivation atomically removes unresolved applicability'
+);
+select is(
+    (select count(*) from public.employee_public_holiday_credits
+     where employee_id = '30000000-0000-0000-0000-000000000006'),
+    0::bigint,
+    'inactivation leaves no unresolved employee holiday requirement'
+);
+select lives_ok(
+    $$ select public.save_business_employee(
+        '20000000-0000-0000-0000-000000000001',
+        (to_jsonb(employee) - 'business_id' - 'created_at' - 'updated_at') || '{"status":"active"}'::jsonb,
+        '2027-01-01'
+    ) from public.employees employee
+      where id = '30000000-0000-0000-0000-000000000006';
+       select public.save_public_holiday_credit_resolutions(
+        '20000000-0000-0000-0000-000000000001', '2027-01-01',
+        '[{"employeeId":"30000000-0000-0000-0000-000000000006","creditMinutes":60}]'::jsonb
+    ) $$,
+    'a reactivated employee holiday credit can be confirmed'
+);
+select lives_ok(
+    $$ select public.save_business_employee(
+        '20000000-0000-0000-0000-000000000001',
+        (to_jsonb(employee) - 'business_id' - 'created_at' - 'updated_at') || '{"status":"inactive"}'::jsonb,
+        '2027-01-01'
+    ) from public.employees employee
+      where id = '30000000-0000-0000-0000-000000000006' $$,
+    'inactivation preserves a confirmed holiday decision'
+);
+select is(
+    (select credit_minutes from public.employee_public_holiday_credits
+     where employee_id = '30000000-0000-0000-0000-000000000006'
+       and holiday_date = '2027-01-01'),
+    60,
+    'the inactive employee retains the confirmed credit'
+);
+select throws_ok(
+    $$ select public.save_public_holiday_credit_resolutions(
+        '20000000-0000-0000-0000-000000000001', '2027-01-01',
+        '[{"employeeId":"30000000-0000-0000-0000-000000000006","creditMinutes":null}]'::jsonb
+    ) $$,
+    '23514', null,
+    'a confirmed credit for an inactive employee cannot become unresolved'
+);
+select is(
+    (select credit_minutes from public.employee_public_holiday_credits
+     where employee_id = '30000000-0000-0000-0000-000000000006'
+       and holiday_date = '2027-01-01'),
+    60,
+    'a rejected clear preserves the inactive employee confirmed decision'
+);
+
+select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000002', true);
+select is(
+    (select count(*) from public.employee_public_holiday_credits
+     where holiday_date = '2027-01-01'),
+    0::bigint,
+    'a manager cannot read another business public holiday credits'
+);
+select throws_ok(
+    $$ select public.save_public_holiday_credit_resolutions(
+        '20000000-0000-0000-0000-000000000001', '2027-01-01', '[]'::jsonb
+    ) $$,
+    '42501', null,
+    'a manager cannot resolve holiday credits for another business'
+);
+
+reset role;
+select throws_ok(
+    $$ delete from public.business_calendar_events
+       where id = '81000000-0000-0000-0000-000000000001' $$,
+    '23503', null,
+    'a final public holiday cannot be removed while applicability records remain'
+);
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000001', true);
+select throws_ok(
+    $$ select public.delete_business_calendar_event(
+        '20000000-0000-0000-0000-000000000001',
+        '81000000-0000-0000-0000-000000000001', false
+    ) $$,
+    '23503', null,
+    'ordinary holiday deletion cannot bypass unresolved applicability'
+);
+select lives_ok(
+    $$ select public.delete_business_calendar_event(
+        '20000000-0000-0000-0000-000000000001',
+        '81000000-0000-0000-0000-000000000001', true
+    ) $$,
+    'explicit final holiday removal atomically removes its applicability records'
+);
+
+reset role;
+select is(
+    (select count(*) from public.employee_public_holiday_credits
+     where business_id = '20000000-0000-0000-0000-000000000001'
+       and holiday_date = '2027-01-01'),
+    0::bigint,
+    'atomic final holiday removal leaves no orphaned applicability records'
+);
 
 select * from finish();
 rollback;

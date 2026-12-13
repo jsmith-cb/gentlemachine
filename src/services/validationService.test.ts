@@ -83,6 +83,35 @@ describe("sickness shift validation", () => {
 });
 
 describe("contractual contribution validation", () => {
+    it("includes confirmed holiday credit in overtime and suppresses unresolved accounting", () => {
+        const state = createInitialPlannerState();
+        state.selectedYear = 2026;
+        state.selectedMonth = 9;
+        state.employees = [{
+            ...state.employees[0]!, weeklyTargetMinutes: 4 * 60, allowOvertime: false,
+        }];
+        state.shifts = [{
+            id: "shift", employeeId: "a", date: "2026-09-07", start: "10:30", end: "13:30",
+        }];
+        state.publicHolidayCredits = [{
+            id: "credit", employeeId: "a", date: "2026-09-09", creditMinutes: 2 * 60,
+            confirmedAt: "2026-01-01T00:00:00Z", confirmedBy: "manager",
+        }];
+
+        expect(validatePlannerState(state, "2026-01-01")).toContainEqual(expect.objectContaining({
+            severity: "error", category: "hours", employeeId: "a",
+            message: expect.stringContaining("Reduce their contractual contribution by 1:00"),
+        }));
+
+        state.publicHolidayCredits[0] = {
+            ...state.publicHolidayCredits[0]!, creditMinutes: null,
+            confirmedAt: undefined, confirmedBy: undefined,
+        };
+        expect(validatePlannerState(state, "2026-01-01").some(({ message }) =>
+            message.startsWith("Overtime is disabled"),
+        )).toBe(false);
+    });
+
     it("uses contractual contribution for weekly overtime while retaining scheduled boundaries", () => {
         const state = createInitialPlannerState();
         state.selectedYear = 2026;

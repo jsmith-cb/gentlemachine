@@ -40,6 +40,7 @@ import {
 import type {
     Employee,
     BusinessOperatingException,
+    EmployeePublicHolidayCredit,
     BusinessCalendarEvent,
     BreakPolicy,
     PlannerState,
@@ -509,6 +510,7 @@ function coverageGaps(
         vacations,
         sicknesses: [],
         calendarEvents: [],
+        publicHolidayCredits: [],
         operatingExceptions: [...operatingExceptions],
     };
     return getCoverageGapsForDate(state, date);
@@ -770,7 +772,8 @@ export function generateShifts(
     maximumScheduledMinutesPerDay = DEFAULT_MAXIMUM_SCHEDULED_MINUTES_PER_DAY,
     breakPolicy: BreakPolicy = DEFAULT_BREAK_POLICY,
     operatingExceptions: readonly BusinessOperatingException[] = [],
-    calendarEvents: readonly BusinessCalendarEvent[] = [],
+    _calendarEvents: readonly BusinessCalendarEvent[] = [],
+    publicHolidayCredits: readonly EmployeePublicHolidayCredit[] = [],
 ): GenerationResult {
     resetShiftIdCounter();
 
@@ -781,22 +784,33 @@ export function generateShifts(
         active, blockedPeriods, storeHours, year, month, softRules,
         operatingExceptions,
     );
-    const monthlyTargets = new Map(active.map((employee) => [
-        employee.id,
-        getAdjustedMonthlyTargetMinutes(employee, vacations, year, month),
-    ]));
+    const monthlyTargets = new Map(active.map((employee) => {
+        const credits = publicHolidayCredits.filter((credit) => credit.employeeId === employee.id &&
+            credit.date.startsWith(`${year}-${String(month).padStart(2, "0")}-`));
+        const positiveDates = new Set(credits.filter(({ creditMinutes }) => (creditMinutes ?? 0) > 0)
+            .map(({ date }) => date));
+        return [employee.id, Math.max(0,
+            getAdjustedMonthlyTargetMinutes(employee, vacations, year, month, positiveDates) -
+            credits.reduce((total, credit) => total + (credit.creditMinutes ?? 0), 0))] as const;
+    }));
 
     for (const weekStart of getCalendarWeekStartsForMonth(year, month)) {
-        if (calendarEvents.some((event) => event.classification === "public-holiday" &&
-            event.date >= weekStart && event.date <= addDays(weekStart, 6))) continue;
         const weekEnd = addDays(weekStart, 6);
+        if (publicHolidayCredits.some((credit) => credit.creditMinutes === null &&
+            active.some(({ id }) => id === credit.employeeId) &&
+            credit.date >= weekStart && credit.date <= weekEnd)) continue;
         const dates = Array.from({ length: 7 }, (_, offset) => addDays(weekStart, offset))
             .filter((date) => date.slice(0, 7) === `${year}-${String(month).padStart(2, "0")}` &&
                 getOperatingHoursForDate(storeHours, date, operatingExceptions));
-        const weeklyTargets = new Map(active.map((employee) => [
-            employee.id,
-            getAdjustedWeeklyTargetMinutes(employee, vacations, weekStart, weekEnd),
-        ]));
+        const weeklyTargets = new Map(active.map((employee) => {
+            const credits = publicHolidayCredits.filter((credit) => credit.employeeId === employee.id &&
+                credit.date >= weekStart && credit.date <= weekEnd);
+            const positiveDates = new Set(credits.filter(({ creditMinutes }) => (creditMinutes ?? 0) > 0)
+                .map(({ date }) => date));
+            return [employee.id, Math.max(0,
+                getAdjustedWeeklyTargetMinutes(employee, vacations, weekStart, weekEnd, positiveDates) -
+                credits.reduce((total, credit) => total + (credit.creditMinutes ?? 0), 0))] as const;
+        }));
 
         for (const date of dates) {
             const dayOfWeek = getDayOfWeek(date);
@@ -924,6 +938,7 @@ export function generateShiftsForWeek(
     maximumScheduledMinutesPerDay = DEFAULT_MAXIMUM_SCHEDULED_MINUTES_PER_DAY,
     breakPolicy: BreakPolicy = DEFAULT_BREAK_POLICY,
     operatingExceptions: readonly BusinessOperatingException[] = [],
+    publicHolidayCredits: readonly EmployeePublicHolidayCredit[] = [],
 ): GenerationResult {
     resetShiftIdCounter();
     const active = activeEmployees(employees);
@@ -933,10 +948,18 @@ export function generateShiftsForWeek(
         .filter((date) => getOperatingHoursForDate(storeHours, date, operatingExceptions));
     if (dates.length === 0) return { shifts: [] };
     const weekEnd = addDays(weekStart, 6);
-    const weeklyTargets = new Map(active.map((employee) => [
-        employee.id,
-        getAdjustedWeeklyTargetMinutes(employee, vacations, weekStart, weekEnd),
-    ]));
+    if (publicHolidayCredits.some((credit) => credit.creditMinutes === null &&
+        active.some(({ id }) => id === credit.employeeId) &&
+        credit.date >= weekStart && credit.date <= weekEnd)) return { shifts: [] };
+    const weeklyTargets = new Map(active.map((employee) => {
+        const credits = publicHolidayCredits.filter((credit) => credit.employeeId === employee.id &&
+            credit.date >= weekStart && credit.date <= weekEnd);
+        const positiveDates = new Set(credits.filter(({ creditMinutes }) => (creditMinutes ?? 0) > 0)
+            .map(({ date }) => date));
+        return [employee.id, Math.max(0,
+            getAdjustedWeeklyTargetMinutes(employee, vacations, weekStart, weekEnd, positiveDates) -
+            credits.reduce((total, credit) => total + (credit.creditMinutes ?? 0), 0))] as const;
+    }));
     // Weekly generation is governed by the weekly target. Monthly totals remain
     // guidance and must not silently cap an otherwise valid selected week.
     const monthlyTargets = new Map(active.map((employee) => [employee.id, Number.POSITIVE_INFINITY]));

@@ -43,6 +43,7 @@ function canonicalRows() {
         sicknesses: [],
         calendarEvents: [],
         operatingExceptions: [],
+        publicHolidayCredits: [],
         settings: {
             business_id: BUSINESS_ID,
             store_hours: DEFAULT_STORE_HOURS,

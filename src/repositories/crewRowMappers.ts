@@ -12,6 +12,7 @@ import type {
     BusinessOperatingException,
     Employee,
     EmployeeAvailability,
+    EmployeePublicHolidayCredit,
     Shift,
     SicknessPeriod,
     VacationPeriod,
@@ -28,6 +29,7 @@ export interface CanonicalWorkspaceRows {
     readonly settings: unknown;
     readonly calendarEvents: unknown;
     readonly operatingExceptions: unknown;
+    readonly publicHolidayCredits: unknown;
 }
 
 export function mapCanonicalWorkspaceRows(
@@ -60,6 +62,13 @@ export function mapCanonicalWorkspaceRows(
         .map((row, index) => mapOperatingException(businessId, row, index));
     ensureUnique(operatingExceptions.map(({ id }) => id), "business_operating_exceptions");
     ensureUnique(operatingExceptions.map(({ date }) => date), "business_operating_exceptions dates");
+    const publicHolidayCredits = requireArray(
+        rows.publicHolidayCredits, "employee_public_holiday_credits",
+    ).map((row, index) => mapPublicHolidayCredit(businessId, row, index));
+    ensureUnique(publicHolidayCredits.map(({ id }) => id), "employee_public_holiday_credits");
+    ensureUnique(publicHolidayCredits.map(({ employeeId, date }) => `${employeeId}:${date}`),
+        "employee_public_holiday_credits employee dates");
+    ensureEmployeeReferences(publicHolidayCredits, employeeIds, "employee_public_holiday_credits");
 
     const settings = requireRecord(rows.settings, "business_settings");
     requireBusinessScope(businessId, settings, "business_settings");
@@ -97,6 +106,7 @@ export function mapCanonicalWorkspaceRows(
         sicknesses,
         calendarEvents,
         operatingExceptions,
+        publicHolidayCredits,
         settings: {
             storeHours: structuredClone(settings.store_hours),
             softRules: structuredClone(settings.soft_rules),
@@ -104,6 +114,27 @@ export function mapCanonicalWorkspaceRows(
             maximumScheduledMinutesPerDay: settings.maximum_scheduled_minutes_per_day as number,
             breakPolicy: cloneBreakPolicy(settings.break_policy),
         },
+    };
+}
+
+function mapPublicHolidayCredit(
+    businessId: string, value: unknown, index: number,
+): EmployeePublicHolidayCredit {
+    const path = `employee_public_holiday_credits[${index}]`;
+    const row = requireRecord(value, path);
+    requireBusinessScope(businessId, row, path);
+    const resolved = row.credit_minutes !== null;
+    if (!isNonEmptyString(row.id) || !isNonEmptyString(row.employee_id) ||
+        !isDateKey(row.holiday_date) ||
+        (resolved && !isIntegerAtLeast(row.credit_minutes, 0)) ||
+        (!resolved && (row.confirmed_at !== null || row.confirmed_by !== null)) ||
+        (resolved && (!isNonEmptyString(row.confirmed_at) || !isNonEmptyString(row.confirmed_by)))) {
+        fail(`${path} is invalid`);
+    }
+    return {
+        id: row.id, employeeId: row.employee_id, date: row.holiday_date,
+        creditMinutes: resolved ? row.credit_minutes as number : null,
+        ...(resolved ? { confirmedAt: row.confirmed_at as string, confirmedBy: row.confirmed_by as string } : {}),
     };
 }
 

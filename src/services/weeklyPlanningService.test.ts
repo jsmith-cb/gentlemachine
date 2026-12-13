@@ -492,6 +492,9 @@ describe("weekly employee drag-to-create", () => {
             id: "holiday", date: "2026-10-14", name: "Public holiday",
             classification: "public-holiday",
         }];
+        state.publicHolidayCredits = [{
+            id: "credit", employeeId: "a", date: "2026-10-14", creditMinutes: null,
+        }];
 
         const balance = getWeeklyEmployeeSchedulingBalance(state, "a", "2026-10-12");
 

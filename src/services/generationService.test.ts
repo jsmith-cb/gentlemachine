@@ -55,6 +55,49 @@ function makeEmployee(overrides: Partial<Employee> = {}): Employee {
 }
 
 describe("generateShifts", () => {
+    describe("public holiday contractual credits", () => {
+        const weekStart = "2026-03-02";
+        const holidayDate = "2026-03-04";
+        const policy = createInitialPlannerState().breakPolicy;
+
+        it("blocks weekly automation while an applicable employee remains unresolved", () => {
+            const employee = makeEmployee({ weeklyTargetMinutes: 4 * 60 });
+            const result = generateShiftsForWeek(
+                [employee], [], STORE_HOURS, weekStart, [], undefined, [], 120, 480,
+                policy, [], [{ id: "credit", employeeId: employee.id, date: holidayDate,
+                    creditMinutes: null }],
+            );
+
+            expect(result.shifts).toEqual([]);
+        });
+
+        it("treats confirmed zero as resolved without reducing the shift target", () => {
+            const employee = makeEmployee({ weeklyTargetMinutes: 4 * 60 });
+            const result = generateShiftsForWeek(
+                [employee], [], STORE_HOURS, weekStart, [], undefined, [], 120, 480,
+                policy, [], [{ id: "credit", employeeId: employee.id, date: holidayDate,
+                    creditMinutes: 0, confirmedAt: "2026-01-01T00:00:00Z", confirmedBy: "manager" }],
+            );
+
+            expect(getEmployeeContractualContributionMinutes(
+                employee.id, result.shifts, policy,
+            )).toBe(4 * 60);
+        });
+
+        it("subtracts confirmed credit and never generates contractual overtime", () => {
+            const employee = makeEmployee({ weeklyTargetMinutes: 4 * 60 });
+            const result = generateShiftsForWeek(
+                [employee], [], STORE_HOURS, weekStart, [], undefined, [], 120, 480,
+                policy, [], [{ id: "credit", employeeId: employee.id, date: holidayDate,
+                    creditMinutes: 3 * 60, confirmedAt: "2026-01-01T00:00:00Z", confirmedBy: "manager" }],
+            );
+
+            expect(getEmployeeContractualContributionMinutes(
+                employee.id, result.shifts, policy,
+            )).toBeLessThanOrEqual(60);
+        });
+    });
+
     describe("employee daily scheduled-hours maximum", () => {
         it("counts existing scheduled time and does not add work beyond remaining daily capacity", () => {
             const employee = makeEmployee({

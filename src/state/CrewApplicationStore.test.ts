@@ -31,6 +31,7 @@ const WORKSPACE: CrewWorkspaceData = {
     sicknesses: [],
     calendarEvents: [],
     operatingExceptions: [],
+    publicHolidayCredits: [],
     settings: {
         storeHours: DEFAULT_STORE_HOURS,
         softRules: DEFAULT_SOFT_RULE_SETTINGS,
@@ -87,6 +88,12 @@ class FakeRepository implements CrewRepository {
     async deleteCalendarEvent(eventId: string): Promise<void> {
         this.workspace = { ...this.workspace, calendarEvents: this.workspace.calendarEvents.filter(({ id }) => id !== eventId) };
     }
+    async deleteCalendarEventAndApplicability(eventId: string): Promise<void> {
+        await this.deleteCalendarEvent(eventId);
+    }
+    async savePublicHolidayCreditResolutions(
+        _date: string, _resolutions: readonly { employeeId: string; creditMinutes: number | null }[],
+    ): Promise<void> {}
     async saveOperatingException(exception: BusinessOperatingException): Promise<void> {
         this.workspace = { ...this.workspace, operatingExceptions: [
             ...this.workspace.operatingExceptions.filter(({ date }) => date !== exception.date),

@@ -35,8 +35,8 @@ import { confirmDiscardUnsavedChanges, type PageChangeGuard } from "../component
 import { getShiftBreakMinutes } from "../services/breakPolicyService";
 import {
     getOperatingHoursForDate,
-    weekContainsUnresolvedPublicHoliday,
 } from "../services/storeHoursService";
+import { weekHolidayResolutionStatus } from "../services/publicHolidayAccountingService";
 
 const MONTH_NAMES = [
     "January",
@@ -94,7 +94,7 @@ export function generateDraftForEmptyPlanningWeek(state: PlannerState, weekStart
     if (planningWeekHasShifts(state, weekStart)) {
         return { state, outcome: "blocked" };
     }
-    if (weekContainsUnresolvedPublicHoliday(state.calendarEvents, weekStart)) {
+    if (weekHolidayResolutionStatus(state, weekStart, addDaysToDate(weekStart, 6)) === "unresolved") {
         return { state, outcome: "unresolved-holiday" };
     }
 
@@ -110,6 +110,7 @@ export function generateDraftForEmptyPlanningWeek(state: PlannerState, weekStart
         state.maximumScheduledMinutesPerDay,
         state.breakPolicy,
         state.operatingExceptions,
+        state.publicHolidayCredits,
     );
 
     if (shifts.length === 0) {
@@ -229,6 +230,7 @@ export function renderPlannerPage(
         canonical.settings.breakPolicy,
         [...canonical.calendarEvents],
         [...canonical.operatingExceptions],
+        [...canonical.publicHolidayCredits],
     );
 
     let editorMode:

@@ -1,13 +1,10 @@
 import type { PlannerState } from "../types/planning";
 import {
     getShiftBreakMinutes,
-    getShiftContractualContributionMinutes,
 } from "./breakPolicyService";
 import { getCoverageAssessmentForDates, getStaffingProfileForDates } from "./coverageService";
-import {
-    getAdjustedWeeklyTargetMinutes,
-    getShiftDurationMinutes,
-} from "./hoursService";
+import { getShiftDurationMinutes } from "./hoursService";
+import { getEmployeeWeeklyContractualAccounting } from "./publicHolidayAccountingService";
 import { getVisibleDatesForWeek } from "./storeHoursService";
 
 function addDays(date: string, days: number): string {
@@ -20,14 +17,17 @@ export function getWeeklyBusinessOverview(state: PlannerState, weekStart: string
     const weekShifts = state.shifts.filter(({ date }) => date >= weekStart && date <= weekEnd);
     const activeEmployees = state.employees.filter(({ status }) => status === "active");
     const employeeContractual = activeEmployees.map((employee) => {
-        const targetMinutes = getAdjustedWeeklyTargetMinutes(
-            employee, state.vacations, weekStart, weekEnd,
+        const accounting = getEmployeeWeeklyContractualAccounting(
+            state, employee, weekStart, weekEnd, weekShifts,
         );
-        const contributionMinutes = weekShifts
-            .filter(({ employeeId }) => employeeId === employee.id)
-            .reduce((total, shift) =>
-                total + getShiftContractualContributionMinutes(shift, state.breakPolicy), 0);
-        return { employeeId: employee.id, targetMinutes, contributionMinutes };
+        return {
+            employeeId: employee.id,
+            targetMinutes: accounting.effectiveTargetMinutes,
+            contributionMinutes: accounting.totalContractualContributionMinutes,
+            shiftContributionMinutes: accounting.shiftContractualContributionMinutes,
+            holidayCreditMinutes: accounting.publicHolidayCreditMinutes,
+            resolutionStatus: accounting.holidayResolutionStatus,
+        };
     });
     const targetMinutes = employeeContractual.reduce((total, value) => total + value.targetMinutes, 0);
     const contributionMinutes = employeeContractual.reduce(
@@ -66,6 +66,15 @@ export function getWeeklyBusinessOverview(state: PlannerState, weekStart: string
             overtimeMinutes: employeeContractual.reduce(
                 (total, value) => total + Math.max(0, value.contributionMinutes - value.targetMinutes), 0,
             ),
+            shiftContributionMinutes: employeeContractual.reduce(
+                (total, value) => total + value.shiftContributionMinutes, 0,
+            ),
+            publicHolidayCreditMinutes: employeeContractual.reduce(
+                (total, value) => total + value.holidayCreditMinutes, 0,
+            ),
+            resolutionStatus: employeeContractual.some(
+                ({ resolutionStatus }) => resolutionStatus === "unresolved",
+            ) ? "unresolved" as const : "resolved" as const,
         },
         coverage: {
             ...coverage,

@@ -200,6 +200,7 @@ function getVacationTargetReductionMinutes(
     vacations: VacationPeriod[],
     startDate: string,
     endDate: string,
+    excludedDates: ReadonlySet<string> = new Set(),
 ): number {
     const availableDays = new Set(employee.availability.days);
     const targetDays = Math.min(employee.maxDaysPerWeek, availableDays.size);
@@ -207,7 +208,7 @@ function getVacationTargetReductionMinutes(
 
     const vacationDaysByWeek = new Map<string, number>();
     for (let date = startDate; date <= endDate; date = addDaysToDateKey(date, 1)) {
-        if (!availableDays.has(getDayOfWeek(date)) ||
+        if (excludedDates.has(date) || !availableDays.has(getDayOfWeek(date)) ||
             !overlapsVacation(vacations, employee.id, date, date)) continue;
         const weekStart = getWeekStartDate(date);
         vacationDaysByWeek.set(weekStart, (vacationDaysByWeek.get(weekStart) ?? 0) + 1);
@@ -225,9 +226,12 @@ export function getAdjustedWeeklyTargetMinutes(
     vacations: VacationPeriod[],
     weekStart: string,
     weekEnd: string,
+    excludedVacationReductionDates: ReadonlySet<string> = new Set(),
 ): number {
     return Math.max(0, employee.weeklyTargetMinutes -
-        getVacationTargetReductionMinutes(employee, vacations, weekStart, weekEnd));
+        getVacationTargetReductionMinutes(
+            employee, vacations, weekStart, weekEnd, excludedVacationReductionDates,
+        ));
 }
 
 export function getAdjustedMonthlyTargetMinutes(
@@ -235,11 +239,14 @@ export function getAdjustedMonthlyTargetMinutes(
     vacations: VacationPeriod[],
     year: number,
     month: number,
+    excludedVacationReductionDates: ReadonlySet<string> = new Set(),
 ): number {
     const monthStart = createDateKey(year, month, 1);
     const monthEnd = createDateKey(year, month, new Date(Date.UTC(year, month, 0)).getUTCDate());
     return Math.max(0, getMonthlyTargetMinutes(employee.weeklyTargetMinutes, year, month) -
-        getVacationTargetReductionMinutes(employee, vacations, monthStart, monthEnd));
+        getVacationTargetReductionMinutes(
+            employee, vacations, monthStart, monthEnd, excludedVacationReductionDates,
+        ));
 }
 
 export function getEmployeeMonthSummaries(
@@ -253,7 +260,17 @@ export function getEmployeeMonthSummaries(
         );
 
     return state.employees.map(
-        (employee) => ({
+        (employee) => {
+            const holidayCredits = state.publicHolidayCredits.filter((credit) =>
+                credit.employeeId === employee.id &&
+                isDateInMonth(credit.date, state.selectedYear, state.selectedMonth));
+            const shiftContribution = getEmployeeContractualContributionMinutes(
+                employee.id, monthShifts, state.breakPolicy,
+            );
+            const publicHolidayCreditMinutes = holidayCredits.reduce(
+                (total, credit) => total + (credit.creditMinutes ?? 0), 0,
+            );
+            return ({
             employeeId:
                 employee.id,
 
@@ -263,10 +280,11 @@ export function getEmployeeMonthSummaries(
                     monthShifts,
                 ),
 
-            contractualContributionMinutes:
-                getEmployeeContractualContributionMinutes(
-                    employee.id, monthShifts, state.breakPolicy,
-                ),
+            contractualContributionMinutes: shiftContribution + publicHolidayCreditMinutes,
+            shiftContractualContributionMinutes: shiftContribution,
+            publicHolidayCreditMinutes,
+            holidayResolutionStatus: holidayCredits.some(({ creditMinutes }) =>
+                creditMinutes === null) ? "unresolved" : "resolved",
 
             daysWorked:
                 getEmployeeDaysWorked(
@@ -279,7 +297,7 @@ export function getEmployeeMonthSummaries(
                     employee.id,
                     monthShifts,
                 ),
-        }),
+        }); },
     );
 }
 
@@ -336,9 +354,19 @@ export function getEmployeeWeekSummaries(
                 getEmployeeContractualContributionMinutes(
                     employee.id, weekShifts, state.breakPolicy,
                 );
-            const targetMinutes = getAdjustedWeeklyTargetMinutes(
-                employee, state.vacations, weekStart, weekEnd,
+            const holidayCredits = state.publicHolidayCredits.filter((credit) =>
+                credit.employeeId === employee.id && credit.date >= weekStart && credit.date <= weekEnd);
+            const positiveCreditDates = new Set(holidayCredits
+                .filter(({ creditMinutes }) => creditMinutes !== null && creditMinutes > 0)
+                .map(({ date }) => date));
+            const publicHolidayCreditMinutes = holidayCredits.reduce(
+                (total, credit) => total + (credit.creditMinutes ?? 0), 0,
             );
+            const targetMinutes = getAdjustedWeeklyTargetMinutes(
+                employee, state.vacations, weekStart, weekEnd, positiveCreditDates,
+            );
+            const totalContractualContribution = contractualContributionMinutes +
+                publicHolidayCreditMinutes;
 
             summaries.push({
                 employeeId:
@@ -350,13 +378,17 @@ export function getEmployeeWeekSummaries(
 
                 scheduledMinutes,
 
-                contractualContributionMinutes,
+                contractualContributionMinutes: totalContractualContribution,
+                shiftContractualContributionMinutes: contractualContributionMinutes,
+                publicHolidayCreditMinutes,
+                holidayResolutionStatus: holidayCredits.some(({ creditMinutes }) =>
+                    creditMinutes === null) ? "unresolved" : "resolved",
 
                 targetMinutes:
                     targetMinutes,
 
                 differenceMinutes:
-                    contractualContributionMinutes -
+                    totalContractualContribution -
                     targetMinutes,
 
                 daysWorked:

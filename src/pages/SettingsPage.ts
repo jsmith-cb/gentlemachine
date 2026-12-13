@@ -10,6 +10,8 @@ import type {
     BreakPolicyRule,
     BusinessCalendarEvent,
     BusinessOperatingException,
+    Employee,
+    EmployeePublicHolidayCredit,
     StoreHours,
     StoreOperatingDay,
     Weekday,
@@ -62,6 +64,7 @@ function dayConfiguration(storeHours: StoreHours, dayOfWeek: Weekday): StoreOper
 function renderBusinessCalendarEntries(
     events: readonly BusinessCalendarEvent[],
     exceptions: readonly BusinessOperatingException[],
+    credits: readonly EmployeePublicHolidayCredit[],
 ): string {
     const dates = [...new Set([
         ...events.map(({ date }) => date),
@@ -75,12 +78,54 @@ function renderBusinessCalendarEntries(
         const hours = exception?.status === "custom"
             ? `${exception.openTime}–${exception.closeTime}`
             : exception?.status === "closed" ? "Closed" : exception ? "Normal hours" : "";
+        const holiday = dateEvents.some(({ classification }) => classification === "public-holiday");
+        const dateCredits = credits.filter((credit) => credit.date === date);
+        const unresolved = dateCredits.filter(({ creditMinutes }) => creditMinutes === null).length;
         return `<div class="business-calendar-entry">
             <strong>${escapeHtml(date)}</strong>
             <div>${dateEvents.map((event) => `<span>${escapeHtml(event.name)} · ${event.classification === "public-holiday" ? "Public holiday" : "Business event"}<button type="button" data-edit-calendar-event="${escapeHtml(event.id)}" aria-label="Edit ${escapeHtml(event.name)}">Edit</button><button type="button" data-delete-calendar-event="${escapeHtml(event.id)}" aria-label="Delete ${escapeHtml(event.name)}">×</button></span>`).join("")}</div>
             ${exception ? `<span>${escapeHtml(hours)}<button type="button" data-edit-operating-exception="${escapeHtml(exception.id)}" aria-label="Edit operating exception for ${date}">Edit</button><button type="button" data-delete-operating-exception="${escapeHtml(exception.id)}" aria-label="Delete operating exception for ${date}">×</button></span>` : ""}
+            ${holiday ? `<button type="button" class="secondary-button" data-resolve-holiday="${date}">${unresolved > 0 ? `Resolve credits (${unresolved} unresolved)` : "Review credits"}</button>` : ""}
         </div>`;
     }).join("");
+}
+
+function renderHolidayResolutionDialog(
+    date: string,
+    employees: readonly Employee[],
+    credits: readonly EmployeePublicHolidayCredit[],
+): string {
+    const active = employees.filter(({ status }) => status === "active");
+    return `<div class="holiday-resolution-backdrop">
+        <section class="holiday-resolution-dialog" role="dialog" aria-modal="true" aria-labelledby="holiday-resolution-title">
+            <header><div><p class="section-label">Public holiday</p>
+                <h4 id="holiday-resolution-title">Contractual credits · ${escapeHtml(date)}</h4>
+                <p>Confirm each applicable employee's contractual credit. Zero is an explicit decision; unresolved is not treated as zero.</p></div>
+                <button type="button" data-close-holiday-resolution aria-label="Close holiday credit resolution">×</button></header>
+            <form id="holiday-resolution-form">
+                <div class="holiday-resolution-list">${active.map((employee) => {
+                    const credit = credits.find((candidate) =>
+                        candidate.employeeId === employee.id && candidate.date === date);
+                    if (!credit) return "";
+                    const status = credit.creditMinutes === null ? "unresolved"
+                        : credit.creditMinutes === 0 ? "zero" : "credit";
+                    return `<div class="holiday-resolution-row">
+                        <div><strong>${escapeHtml(`${employee.firstName} ${employee.lastName}`)}</strong>
+                            <small>Weekly target ${formatMinutes(employee.weeklyTargetMinutes)}</small></div>
+                        <label><span>Resolution</span><select name="status-${employee.id}">
+                            <option value="unresolved" ${status === "unresolved" ? "selected" : ""}>Unresolved</option>
+                            <option value="zero" ${status === "zero" ? "selected" : ""}>Confirmed zero</option>
+                            <option value="credit" ${status === "credit" ? "selected" : ""}>Confirmed credit</option>
+                        </select></label>
+                        <label><span>Credit minutes</span><input type="number" min="0" step="1"
+                            name="minutes-${employee.id}" value="${credit.creditMinutes && credit.creditMinutes > 0 ? credit.creditMinutes : ""}"
+                            placeholder="Minutes"></label>
+                    </div>`;
+                }).join("")}</div>
+                <div class="settings-actions"><button class="primary-button" type="submit">Save holiday credits</button></div>
+            </form>
+        </section>
+    </div>`;
 }
 
 export function renderSettingsPage(
@@ -95,8 +140,11 @@ export function renderSettingsPage(
     let breakPolicy = cloneBreakPolicy(canonical.settings.breakPolicy);
     let calendarEvents = structuredClone(canonical.calendarEvents);
     let operatingExceptions = structuredClone(canonical.operatingExceptions);
+    let publicHolidayCredits = structuredClone(canonical.publicHolidayCredits);
+    const employees = structuredClone(canonical.employees);
     let editingCalendarEventId: string | null = null;
     let editingOperatingExceptionId: string | null = null;
+    let resolvingHolidayDate: string | null = null;
     let storeHoursBaseline = "";
     let softRulesBaseline = "";
     let automationBaseline = "";
@@ -198,8 +246,11 @@ export function renderSettingsPage(
                     </div>
                     <p class="settings-feedback" data-calendar-feedback role="status"></p>
                     <div class="business-calendar-list">
-                        ${renderBusinessCalendarEntries(calendarEvents, operatingExceptions)}
+                        ${renderBusinessCalendarEntries(calendarEvents, operatingExceptions, publicHolidayCredits)}
                     </div>
+                    ${resolvingHolidayDate ? renderHolidayResolutionDialog(
+                        resolvingHolidayDate, employees, publicHolidayCredits,
+                    ) : ""}
                 </section>
 
                 <form class="store-hours-settings soft-rules-settings" id="soft-rules-form">
@@ -362,6 +413,9 @@ export function renderSettingsPage(
             }
             try {
                 await applicationStore.saveCalendarEvent(candidate);
+                publicHolidayCredits = structuredClone(
+                    applicationStore.getReadyData().publicHolidayCredits,
+                );
                 calendarEvents = [...calendarEvents.filter(({ id }) => id !== candidate.id), candidate];
                 editingCalendarEventId = null;
                 render();
@@ -417,11 +471,66 @@ export function renderSettingsPage(
             button.addEventListener("click", async () => {
                 const id = button.dataset.deleteCalendarEvent;
                 if (!id) return;
-                await applicationStore.deleteCalendarEvent(id);
-                calendarEvents = calendarEvents.filter((event) => event.id !== id);
+                const target = calendarEvents.find((event) => event.id === id);
+                const dependent = target?.classification === "public-holiday" &&
+                    publicHolidayCredits.some(({ date }) => date === target.date);
+                try {
+                    if (dependent) {
+                        if (!window.confirm("Remove this public holiday and all of its employee credit resolutions? This cannot be undone.")) return;
+                        await applicationStore.deleteCalendarEventAndApplicability(id);
+                        publicHolidayCredits = publicHolidayCredits.filter(({ date }) => date !== target.date);
+                    } else await applicationStore.deleteCalendarEvent(id);
+                    calendarEvents = calendarEvents.filter((event) => event.id !== id);
+                    render();
+                } catch (error) {
+                    if (calendarFeedback) calendarFeedback.textContent = persistenceMessage(
+                        error, "Calendar event could not be deleted.",
+                    );
+                }
+            });
+        });
+        container.querySelectorAll<HTMLButtonElement>("[data-resolve-holiday]").forEach((button) => {
+            button.addEventListener("click", () => {
+                resolvingHolidayDate = button.dataset.resolveHoliday ?? null;
                 render();
             });
         });
+        container.querySelector<HTMLButtonElement>("[data-close-holiday-resolution]")
+            ?.addEventListener("click", () => { resolvingHolidayDate = null; render(); });
+        container.querySelector<HTMLFormElement>("#holiday-resolution-form")
+            ?.addEventListener("submit", async (event) => {
+                event.preventDefault();
+                if (!resolvingHolidayDate) return;
+                const form = event.currentTarget as HTMLFormElement;
+                const data = new FormData(form);
+                const resolutions: Array<{ employeeId: string; creditMinutes: number | null }> = [];
+                for (const employee of employees.filter(({ status }) => status === "active")) {
+                    const status = String(data.get(`status-${employee.id}`) ?? "unresolved");
+                    const raw = String(data.get(`minutes-${employee.id}`) ?? "").trim();
+                    if (status === "credit" && (!raw || !/^\d+$/.test(raw))) {
+                        if (calendarFeedback) calendarFeedback.textContent =
+                            `Enter whole credit minutes for ${employee.firstName} ${employee.lastName}.`;
+                        return;
+                    }
+                    resolutions.push({
+                        employeeId: employee.id,
+                        creditMinutes: status === "unresolved" ? null : status === "zero" ? 0 : Number(raw),
+                    });
+                }
+                try {
+                    await applicationStore.savePublicHolidayCreditResolutions(
+                        resolvingHolidayDate, resolutions,
+                    );
+                    publicHolidayCredits = structuredClone(
+                        applicationStore.getReadyData().publicHolidayCredits,
+                    );
+                    render();
+                } catch (error) {
+                    if (calendarFeedback) calendarFeedback.textContent = persistenceMessage(
+                        error, "Holiday credits could not be saved.",
+                    );
+                }
+            });
         container.querySelectorAll<HTMLButtonElement>("[data-delete-operating-exception]").forEach((button) => {
             button.addEventListener("click", async () => {
                 const id = button.dataset.deleteOperatingException;
