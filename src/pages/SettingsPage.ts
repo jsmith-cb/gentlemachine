@@ -81,12 +81,22 @@ function renderBusinessCalendarEntries(
         const holiday = dateEvents.some(({ classification }) => classification === "public-holiday");
         const dateCredits = credits.filter((credit) => credit.date === date);
         const unresolved = dateCredits.filter(({ creditMinutes }) => creditMinutes === null).length;
-        return `<div class="business-calendar-entry">
-            <strong>${escapeHtml(date)}</strong>
-            <div>${dateEvents.map((event) => `<span>${escapeHtml(event.name)} · ${event.classification === "public-holiday" ? "Public holiday" : "Business event"}<button type="button" data-edit-calendar-event="${escapeHtml(event.id)}" aria-label="Edit ${escapeHtml(event.name)}">Edit</button><button type="button" data-delete-calendar-event="${escapeHtml(event.id)}" aria-label="Delete ${escapeHtml(event.name)}">×</button></span>`).join("")}</div>
-            ${exception ? `<span>${escapeHtml(hours)}<button type="button" data-edit-operating-exception="${escapeHtml(exception.id)}" aria-label="Edit operating exception for ${date}">Edit</button><button type="button" data-delete-operating-exception="${escapeHtml(exception.id)}" aria-label="Delete operating exception for ${date}">×</button></span>` : ""}
-            ${holiday ? `<button type="button" class="secondary-button" data-resolve-holiday="${date}">${unresolved > 0 ? `Resolve credits (${unresolved} unresolved)` : "Review credits"}</button>` : ""}
-        </div>`;
+        return `<article class="business-calendar-entry">
+            <time datetime="${escapeHtml(date)}">${escapeHtml(date)}</time>
+            <div class="business-calendar-entry-content">
+                ${dateEvents.map((event) => `<div class="business-calendar-item">
+                    <span><strong>${escapeHtml(event.name)}</strong><small>${event.classification === "public-holiday" ? "Public holiday" : "Business event"}</small></span>
+                    <span class="business-calendar-item-actions"><button type="button" data-edit-calendar-event="${escapeHtml(event.id)}" aria-label="Edit ${escapeHtml(event.name)}">Edit</button><button type="button" data-delete-calendar-event="${escapeHtml(event.id)}" aria-label="Delete ${escapeHtml(event.name)}">×</button></span>
+                </div>`).join("")}
+                ${exception ? `<div class="business-calendar-item business-calendar-item--hours">
+                    <span><strong>${escapeHtml(hours)}</strong><small>Operating hours</small></span>
+                    <span class="business-calendar-item-actions"><button type="button" data-edit-operating-exception="${escapeHtml(exception.id)}" aria-label="Edit operating exception for ${date}">Edit</button><button type="button" data-delete-operating-exception="${escapeHtml(exception.id)}" aria-label="Delete operating exception for ${date}">×</button></span>
+                </div>` : ""}
+            </div>
+            <div class="business-calendar-entry-actions">
+                ${holiday ? `<button type="button" class="secondary-button" data-resolve-holiday="${date}">${unresolved > 0 ? `Resolve credits (${unresolved} unresolved)` : "Review credits"}</button>` : ""}
+            </div>
+        </article>`;
     }).join("");
 }
 
@@ -220,7 +230,7 @@ export function renderSettingsPage(
                     </div>
                     <div class="business-calendar-columns">
                         <form id="calendar-event-form" class="business-calendar-form">
-                            <h4>Calendar event</h4>
+                            <div class="business-calendar-form-heading"><h4>Calendar event</h4><p>Mark dates your team should know about.</p></div>
                             <label><span>Date</span><input type="date" name="date" value="${editingCalendarEvent?.date ?? ""}" required></label>
                             <label><span>Name</span><input type="text" name="name" maxlength="120" value="${escapeHtml(editingCalendarEvent?.name ?? "")}" required></label>
                             <label><span>Type</span><select name="classification">
@@ -230,7 +240,7 @@ export function renderSettingsPage(
                             <button class="secondary-button" type="submit">${editingCalendarEvent ? "Update event" : "Add event"}</button>
                         </form>
                         <form id="operating-exception-form" class="business-calendar-form">
-                            <h4>Operating exception</h4>
+                            <div class="business-calendar-form-heading"><h4>Operating hours</h4><p>Override normal Store Hours for one date.</p></div>
                             <label><span>Date</span><input type="date" name="date" value="${editingOperatingException?.date ?? ""}" required></label>
                             <label><span>Hours</span><select name="status">
                                 <option value="closed" ${editingOperatingException?.status === "closed" ? "selected" : ""}>Closed</option>

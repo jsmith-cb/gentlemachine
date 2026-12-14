@@ -8,25 +8,191 @@
 .business-calendar-columns {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 1rem;
+    gap: 16px;
+    padding: 20px;
 }
 
 .business-calendar-form {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: .75rem;
+    align-content: start;
     align-items: end;
+    gap: 16px;
+    padding: 18px;
+    border: 1px solid var(--color-border-subtle);
+    border-radius: 13px;
+    background: var(--color-surface-subtle);
 }
 
-.business-calendar-form h4,
+.business-calendar-form-heading,
 .business-calendar-form button { grid-column: 1 / -1; }
-.business-calendar-form label { display: grid; gap: .35rem; }
-.business-calendar-custom-hours { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; grid-column: 1 / -1; }
-.business-calendar-list { display: grid; gap: .5rem; margin-top: 1rem; }
-.business-calendar-entry { display: grid; grid-template-columns: 8rem 1fr auto; gap: .75rem; padding: .65rem 0; border-top: 1px solid var(--border-color); }
-.business-calendar-entry div { display: flex; flex-wrap: wrap; gap: .4rem; }
-.business-calendar-entry span { display: inline-flex; gap: .35rem; align-items: center; }
-.business-calendar-entry button { border: 0; background: transparent; color: inherit; cursor: pointer; }
+
+.business-calendar-form-heading h4,
+.business-calendar-form-heading p { margin: 0; }
+
+.business-calendar-form-heading h4 {
+    color: var(--color-text-strong);
+    font-size: .85rem;
+}
+
+.business-calendar-form-heading p {
+    margin-top: 4px;
+    color: var(--color-text-muted);
+    font-size: .7rem;
+    line-height: 1.45;
+}
+
+.business-calendar-form label {
+    display: grid;
+    gap: 7px;
+    color: var(--color-text-secondary);
+    font-size: .72rem;
+    font-weight: 700;
+}
+
+.business-calendar-form input,
+.business-calendar-form select {
+    width: 100%;
+    min-width: 0;
+    min-height: 42px;
+    padding: 0 11px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: 8px;
+    background: var(--color-surface);
+    color: var(--color-text);
+}
+
+.business-calendar-form input:focus-visible,
+.business-calendar-form select:focus-visible {
+    outline: none;
+    border-color: var(--color-primary);
+    box-shadow: 0 0 0 3px var(--color-primary-soft);
+}
+
+.business-calendar-form > button {
+    justify-self: end;
+    min-width: 132px;
+}
+
+.business-calendar-custom-hours {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    grid-column: 1 / -1;
+}
+
+.business-calendar-settings > .settings-feedback {
+    min-height: 0;
+    margin: 0 20px;
+}
+
+.business-calendar-list {
+    margin: 0 20px 20px;
+    overflow: hidden;
+    border: 1px solid var(--color-border);
+    border-radius: 13px;
+    background: var(--color-surface);
+}
+
+.business-calendar-entry {
+    display: grid;
+    grid-template-columns: 112px minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 20px;
+    padding: 17px 20px;
+    border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.business-calendar-entry:last-child { border-bottom: 0; }
+
+.business-calendar-entry > time {
+    padding-top: 3px;
+    color: var(--color-text-strong);
+    font-size: .76rem;
+    font-weight: 750;
+    font-variant-numeric: tabular-nums;
+}
+
+.business-calendar-entry-content {
+    display: grid;
+    gap: 10px;
+    min-width: 0;
+}
+
+.business-calendar-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    min-width: 0;
+}
+
+.business-calendar-item > span:first-child {
+    display: grid;
+    gap: 3px;
+    min-width: 0;
+}
+
+.business-calendar-item strong {
+    overflow: hidden;
+    color: var(--color-text-strong);
+    font-size: .78rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.business-calendar-item small {
+    color: var(--color-text-muted);
+    font-size: .68rem;
+}
+
+.business-calendar-item--hours strong { color: var(--color-primary); }
+
+.business-calendar-item-actions {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+}
+
+.business-calendar-item-actions button {
+    min-height: 30px;
+    padding: 5px 8px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--color-text-muted);
+    font-size: .68rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.business-calendar-item-actions button:hover,
+.business-calendar-item-actions button:focus-visible {
+    outline: none;
+    background: var(--color-surface-hover);
+    color: var(--color-text-strong);
+}
+
+.business-calendar-item-actions button:last-child:hover,
+.business-calendar-item-actions button:last-child:focus-visible {
+    color: var(--color-danger);
+}
+
+.business-calendar-entry-actions {
+    display: flex;
+    justify-content: flex-end;
+}
+
+.business-calendar-entry-actions:empty { display: none; }
+
+.business-calendar-empty {
+    margin: 0;
+    padding: 28px 20px;
+    color: var(--color-text-muted);
+    font-size: .75rem;
+    text-align: center;
+}
 
 .holiday-resolution-backdrop {
     position: fixed;
@@ -109,7 +275,9 @@
 @media (max-width: 760px) {
     .business-calendar-columns,
     .business-calendar-form { grid-template-columns: 1fr; }
-    .business-calendar-entry { grid-template-columns: 1fr; }
+    .business-calendar-form > button { justify-self: stretch; }
+    .business-calendar-entry { grid-template-columns: 1fr; gap: 12px; }
+    .business-calendar-entry-actions { justify-content: flex-start; }
 
     .holiday-resolution-backdrop { padding: 12px; }
     .holiday-resolution-dialog { max-height: calc(100dvh - 24px); padding: 18px; }
